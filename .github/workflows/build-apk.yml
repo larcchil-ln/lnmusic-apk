@@ -10,6 +10,7 @@ on:
     paths:
       - 'patch-android.py'
       - 'patch-push.py'
+      - 'optimize-web.py'
       - 'lnmusic-apk.zip'
       - 'lnmusic-main-final.zip'
       - '.github/workflows/build-apk.yml'
@@ -59,6 +60,7 @@ jobs:
           rsync -a --delete --exclude '.git' --exclude 'api' web-source/ project/www/
           python3 patch-android.py project
           python3 patch-push.py project
+          python3 optimize-web.py project/www
           python3 - <<'PY'
           import json, pathlib
           p = pathlib.Path('project/capacitor.config.json')
