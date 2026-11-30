@@ -426,7 +426,7 @@ LN_PUSH_JS = r'''/* LNMusic: panggilan & notifikasi chat Nuki <-> Nana lewat pus
       if (j.status === 429) return toast(j.error || 'Terlalu sering memanggil');
       if (!j.ok) return toast(j.error || 'Gagal memanggil');
       if (!j.devices) return toast(NAMES[PARTNER[u]] + ' belum mengaktifkan notifikasi di aplikasi Android-nya');
-      if (!j.sent) return toast('Panggilan gagal terkirim, coba lagi');
+      if (!j.sent) return toast('Panggilan gagal terkirim' + (j.why ? ': ' + j.why : ', coba lagi'));
       calling = true; label(); toast('Memanggil ' + NAMES[PARTNER[u]] + '…');
       callTimer = setTimeout(endCalling, 45000);
     }).catch(function () { btn.disabled = false; toast('Tidak bisa menghubungi server'); });
