@@ -18,10 +18,18 @@ import android.content.Context;
 import android.content.Intent;
 import android.media.AudioAttributes;
 import android.media.RingtoneManager;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Shader;
+import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Build;
 import androidx.core.app.NotificationCompat;
+import androidx.core.app.Person;
 import androidx.core.app.RemoteInput;
+import androidx.core.graphics.drawable.IconCompat;
 import com.getcapacitor.JSObject;
 import com.google.firebase.messaging.FirebaseMessagingService;
 import com.google.firebase.messaging.RemoteMessage;
@@ -96,7 +104,9 @@ public class LnFcmService extends FirebaseMessagingService {
     PendingIntent decline = PendingIntent.getBroadcast(c, 13, dec, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
 
     NotificationCompat.Builder b = new NotificationCompat.Builder(c, CH_CALL)
-      .setSmallIcon(android.R.drawable.sym_call_incoming)
+      .setSmallIcon(ic(c, "ln_stat_call"))
+      .setColor(GREEN).setColorized(false)
+      .setLargeIcon(avatar(name))
       .setContentTitle(name)
       .setContentText("Panggilan masuk di LNMusic")
       .setCategory(NotificationCompat.CATEGORY_CALL)
@@ -108,7 +118,7 @@ public class LnFcmService extends FirebaseMessagingService {
       .setFullScreenIntent(full, true)
       .setContentIntent(full);
     // Tombol pakai teks sendiri (Tolak / Jawab), bukan CallStyle bawaan sistem yang labelnya tidak bisa diubah
-    b.addAction(0, "Tolak", decline).addAction(0, "Jawab", answer);
+    b.addAction(ic(c, "ln_ic_decline"), "Tolak", decline).addAction(ic(c, "ln_stat_call"), "Jawab", answer);
     Notification n = b.build();
     n.flags |= Notification.FLAG_INSISTENT;   // nada dering diulang sampai diangkat / ditolak / habis waktu
     try { nm.notify(ID_CALL, n); } catch (Throwable t) { }
@@ -123,16 +133,74 @@ public class LnFcmService extends FirebaseMessagingService {
     LnPushPlugin.emit("callEnded", new JSObject());
   }
 
+  static final int GREEN = 0xFF22D36A;
+  static final java.util.HashMap<String, java.util.ArrayList<Object[]>> THREAD = new java.util.HashMap<String, java.util.ArrayList<Object[]>>();
+  static final java.util.HashMap<String, String> NAMES = new java.util.HashMap<String, String>();
+
+  // Ikon status bar buatan sendiri (res/drawable); kalau belum ada, jatuh ke ikon bawaan sistem
+  static int ic(Context c, String n) {
+    int id = 0;
+    try { id = c.getResources().getIdentifier(n, "drawable", c.getPackageName()); } catch (Throwable t) { }
+    return id != 0 ? id : android.R.drawable.stat_notify_chat;
+  }
+
+  // Foto bulat berisi inisial nama (gradasi warna), dipakai sebagai ikon besar notifikasi
+  static Bitmap avatar(String name) {
+    int s = 192;
+    Bitmap bm = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888);
+    Canvas cv = new Canvas(bm);
+    Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+    int[] c1 = { 0xFF22D36A, 0xFFEC4899, 0xFF8B5CF6, 0xFF0EA5E9, 0xFFF59E0B };
+    int[] c2 = { 0xFF0E9F6E, 0xFFBE185D, 0xFF6D28D9, 0xFF0369A1, 0xFFEA580C };
+    String n = (name == null || name.trim().length() == 0) ? "?" : name.trim();
+    int k = Math.abs(n.toLowerCase().hashCode() % c1.length);
+    p.setShader(new LinearGradient(0, 0, s, s, c1[k], c2[k], Shader.TileMode.CLAMP));
+    cv.drawCircle(s / 2f, s / 2f, s / 2f, p);
+    p.setShader(null);
+    p.setColor(0xFFFFFFFF);
+    p.setTextSize(s * 0.46f);
+    p.setTextAlign(Paint.Align.CENTER);
+    p.setTypeface(Typeface.DEFAULT_BOLD);
+    Paint.FontMetrics fm = p.getFontMetrics();
+    String ch = n.substring(0, n.offsetByCodePoints(0, 1)).toUpperCase();
+    cv.drawText(ch, s / 2f, s / 2f - (fm.ascent + fm.descent) / 2f, p);
+    return bm;
+  }
+
+  // Percakapan ala aplikasi chat modern: beberapa pesan terakhir bertumpuk dalam satu notifikasi
+  static synchronized NotificationCompat.MessagingStyle convo(String key, String name, String text, boolean mine) {
+    long now = System.currentTimeMillis();
+    java.util.ArrayList<Object[]> l = THREAD.get(key);
+    if (l == null || l.isEmpty() || now - ((Long) l.get(l.size() - 1)[1]).longValue() > 20 * 60 * 1000L) {
+      l = new java.util.ArrayList<Object[]>();
+      THREAD.put(key, l);
+    }
+    if (name != null && name.length() > 0) NAMES.put(key, name);
+    l.add(new Object[] { text, Long.valueOf(now), Boolean.valueOf(mine) });
+    while (l.size() > 6) l.remove(0);
+    String nm = NAMES.get(key);
+    if (nm == null) nm = "Pasanganmu";
+    Person me = new Person.Builder().setName("Kamu").build();
+    Person other = new Person.Builder().setName(nm).setKey("ln-" + key).setIcon(IconCompat.createWithBitmap(avatar(nm))).build();
+    NotificationCompat.MessagingStyle ms = new NotificationCompat.MessagingStyle(me);
+    for (Object[] e : l) {
+      ms.addMessage((String) e[0], ((Long) e[1]).longValue(), ((Boolean) e[2]).booleanValue() ? me : other);
+    }
+    return ms;
+  }
+
   static void showChat(Context c, String name, String from, String body, boolean fgNow) {
     NotificationManager nm = nm(c);
     if (Build.VERSION.SDK_INT >= 26) {
       nm.createNotificationChannel(new NotificationChannel(CH_CHAT, "Pesan LNMusic", NotificationManager.IMPORTANCE_HIGH));
     }
     NotificationCompat.Builder nb = new NotificationCompat.Builder(c, CH_CHAT)
-      .setSmallIcon(android.R.drawable.stat_notify_chat)
+      .setSmallIcon(ic(c, "ln_stat_chat"))
+      .setColor(GREEN).setColorized(false)
+      .setLargeIcon(avatar(name))
       .setContentTitle(name)
       .setContentText(body)
-      .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
+      .setStyle(convo(from, name, body, false))
       .setCategory(NotificationCompat.CATEGORY_MESSAGE)
       .setPriority(NotificationCompat.PRIORITY_HIGH)
       .setDefaults(NotificationCompat.DEFAULT_ALL)
@@ -146,29 +214,37 @@ public class LnFcmService extends FirebaseMessagingService {
 
   // Tombol "Balas" dengan kolom ketik langsung di notifikasi
   static NotificationCompat.Action replyAction(Context c, String from) {
-    RemoteInput ri = new RemoteInput.Builder(LnReplyReceiver.KEY).setLabel("Balas").build();
+    RemoteInput ri = new RemoteInput.Builder(LnReplyReceiver.KEY).setLabel("Balas pesan…").build();
     Intent in = new Intent(c, LnReplyReceiver.class).setAction("com.lnmusic.app.CHAT_REPLY").putExtra("who", from);
     int fl = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
     PendingIntent pi = PendingIntent.getBroadcast(c, 15, in, fl);
-    return new NotificationCompat.Action.Builder(android.R.drawable.ic_menu_send, "Balas", pi).addRemoteInput(ri).build();
+    return new NotificationCompat.Action.Builder(ic(c, "ln_ic_reply"), "Balas", pi)
+      .addRemoteInput(ri)
+      .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
+      .setShowsUserInterface(false)
+      .build();
   }
 
-  // Hasil balasan: ganti notifikasi dengan status Terkirim / Gagal (wajib agar indikator loading hilang)
+  // Hasil balasan: berhasil = balasanmu ikut tampil di percakapan; gagal = pemberitahuan singkat
+  // (notifikasi harus diganti agar indikator loading di tombol balas hilang)
   static void replyDone(Context c, String who, String text, boolean ok) {
     NotificationManager nm = nm(c);
     if (Build.VERSION.SDK_INT >= 26) {
       nm.createNotificationChannel(new NotificationChannel(CH_CHAT, "Pesan LNMusic", NotificationManager.IMPORTANCE_HIGH));
     }
-    Notification n = new NotificationCompat.Builder(c, CH_CHAT)
-      .setSmallIcon(android.R.drawable.stat_notify_chat)
-      .setContentTitle(ok ? "Terkirim" : "Gagal terkirim")
-      .setContentText(ok ? (text == null ? "" : text) : "Buka LNMusic untuk membalas")
+    NotificationCompat.Builder nb = new NotificationCompat.Builder(c, CH_CHAT)
+      .setSmallIcon(ic(c, "ln_stat_chat"))
+      .setColor(GREEN).setColorized(false)
+      .setLargeIcon(avatar(NAMES.get(who)))
       .setOnlyAlertOnce(true)
       .setAutoCancel(true)
-      .setTimeoutAfter(ok ? 3000 : 20000)
-      .setContentIntent(open(c, 14, null))
-      .build();
-    try { nm.notify("chat-" + who, ID_CHAT, n); } catch (Throwable t) { }
+      .setContentIntent(open(c, 14, null));
+    if (ok) {
+      nb.setStyle(convo(who, null, text == null ? "" : text, true)).setCategory(NotificationCompat.CATEGORY_MESSAGE).setTimeoutAfter(5000);
+    } else {
+      nb.setContentTitle("Gagal terkirim").setContentText("Buka LNMusic untuk membalas").setTimeoutAfter(20000);
+    }
+    try { nm.notify("chat-" + who, ID_CHAT, nb.build()); } catch (Throwable t) { }
   }
 }
 '''
@@ -370,6 +446,12 @@ dst = base / "java/com/lnmusic/app"
 dst.mkdir(parents=True, exist_ok=True)
 for name in ["LnFcmService.java", "LnPushPlugin.java", "LnCallReceiver.java", "LnReplyReceiver.java", "MainActivity.java"]:
     shutil.copy("android-overlay/" + name, dst / name)
+
+# ---- Ikon notifikasi (vektor, monokrom) ----
+dr = base / "res/drawable"
+dr.mkdir(parents=True, exist_ok=True)
+for name in ["ln_stat_chat.xml", "ln_stat_call.xml", "ln_ic_reply.xml", "ln_ic_decline.xml"]:
+    shutil.copy("android-overlay/" + name, dr / name)
 
 # ---- AndroidManifest ----
 manifest = base / "AndroidManifest.xml"
@@ -678,6 +760,21 @@ else:
 (overlay / "LnReplyReceiver.java").write_text(REPLY_RECEIVER, encoding="utf-8")
 (overlay / "LnPushPlugin.java").write_text(PLUGIN, encoding="utf-8")
 (overlay / "apply-push.py").write_text(APPLY_PUSH, encoding="utf-8")
+
+# ---- Ikon notifikasi (vektor modern, monokrom) ----
+ICONS = {
+    "ln_stat_chat.xml": "M5,3 H19 A3,3 0 0 1 22,6 V15 A3,3 0 0 1 19,18 H12.8 L8.5,21.6 A0.6,0.6 0 0 1 7.5,21.14 V18 H5 A3,3 0 0 1 2,15 V6 A3,3 0 0 1 5,3 Z M8,9.3 A1.2,1.2 0 1 0 8.01,9.3 Z M12,9.3 A1.2,1.2 0 1 0 12.01,9.3 Z M16,9.3 A1.2,1.2 0 1 0 16.01,9.3 Z",
+    "ln_stat_call.xml": "M20.01,15.38c-1.23,0 -2.42,-0.2 -3.53,-0.56c-0.35,-0.12 -0.74,-0.03 -1.01,0.24l-1.57,1.97c-2.83,-1.35 -5.48,-3.9 -6.92,-6.83l1.95,-1.66c0.27,-0.28 0.35,-0.67 0.24,-1.02c-0.37,-1.11 -0.56,-2.3 -0.56,-3.53c0,-0.54 -0.45,-0.99 -0.99,-0.99H4.19C3.65,3 3,3.24 3,3.99C3,13.28 10.73,21 20.01,21c0.71,0 0.99,-0.63 0.99,-1.18v-3.45c0,-0.54 -0.45,-0.99 -0.99,-0.99z",
+    "ln_ic_reply.xml": "M3.4,20.4l17.45,-7.48a1,1 0 0 0 0,-1.84L3.4,3.6a0.993,0.993 0 0 0 -1.39,0.91L2,9.12c0,0.5 0.37,0.93 0.87,0.99L17,12L2.87,13.88c-0.5,0.07 -0.87,0.5 -0.87,1l0.01,4.61c0,0.71 0.73,1.2 1.39,0.91z",
+    "ln_ic_decline.xml": "M19,6.41L17.59,5 12,10.59 6.41,5 5,6.41 10.59,12 5,17.59 6.41,19 12,13.41 17.59,19 19,17.59 13.41,12z",
+}
+for _n, _d in ICONS.items():
+    (overlay / _n).write_text(
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        '<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" '
+        'android:viewportWidth="24" android:viewportHeight="24">\n'
+        '  <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="' + _d + '"/>\n'
+        '</vector>\n', encoding="utf-8")
 
 # ---- MainActivity (overlay): daftarkan plugin + tandai app di depan / belakang ----
 ma_path = overlay / "MainActivity.java"
