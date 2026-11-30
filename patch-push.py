@@ -21,6 +21,7 @@ import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Build;
 import androidx.core.app.NotificationCompat;
+import androidx.core.app.RemoteInput;
 import com.getcapacitor.JSObject;
 import com.google.firebase.messaging.FirebaseMessagingService;
 import com.google.firebase.messaging.RemoteMessage;
@@ -58,8 +59,12 @@ public class LnFcmService extends FirebaseMessagingService {
     } else if ("cancel".equals(type)) {
       clearCall(c);
     } else if ("chat".equals(type)) {
-      if (LnPushPlugin.fg) return;                              // app sedang dibuka: chat sudah tampil di layar
-      showChat(c, name, from, d.get("body") == null ? "" : d.get("body"));
+      boolean fgNow = LnPushPlugin.fg;
+      if (fgNow) {                                              // app sedang dibuka: minta app menyegarkan chat, notifikasi tetap muncul
+        JSObject co = new JSObject(); co.put("name", name);
+        LnPushPlugin.emit("chat", co);
+      }
+      showChat(c, name, from, d.get("body") == null ? "" : d.get("body"), fgNow);
     }
   }
 
@@ -118,12 +123,12 @@ public class LnFcmService extends FirebaseMessagingService {
     LnPushPlugin.emit("callEnded", new JSObject());
   }
 
-  static void showChat(Context c, String name, String from, String body) {
+  static void showChat(Context c, String name, String from, String body, boolean fgNow) {
     NotificationManager nm = nm(c);
     if (Build.VERSION.SDK_INT >= 26) {
       nm.createNotificationChannel(new NotificationChannel(CH_CHAT, "Pesan LNMusic", NotificationManager.IMPORTANCE_HIGH));
     }
-    Notification n = new NotificationCompat.Builder(c, CH_CHAT)
+    NotificationCompat.Builder nb = new NotificationCompat.Builder(c, CH_CHAT)
       .setSmallIcon(android.R.drawable.stat_notify_chat)
       .setContentTitle(name)
       .setContentText(body)
@@ -133,8 +138,37 @@ public class LnFcmService extends FirebaseMessagingService {
       .setDefaults(NotificationCompat.DEFAULT_ALL)
       .setAutoCancel(true)
       .setContentIntent(open(c, 14, null))
-      .build();
+      .addAction(replyAction(c, from));
+    if (fgNow) nb.setTimeoutAfter(10000);   // app terbuka: banner hilang sendiri setelah 10 detik, tidak menumpuk
+    Notification n = nb.build();
     try { nm.notify("chat-" + from, ID_CHAT, n); } catch (Throwable t) { }
+  }
+
+  // Tombol "Balas" dengan kolom ketik langsung di notifikasi
+  static NotificationCompat.Action replyAction(Context c, String from) {
+    RemoteInput ri = new RemoteInput.Builder(LnReplyReceiver.KEY).setLabel("Balas").build();
+    Intent in = new Intent(c, LnReplyReceiver.class).setAction("com.lnmusic.app.CHAT_REPLY").putExtra("who", from);
+    int fl = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
+    PendingIntent pi = PendingIntent.getBroadcast(c, 15, in, fl);
+    return new NotificationCompat.Action.Builder(android.R.drawable.ic_menu_send, "Balas", pi).addRemoteInput(ri).build();
+  }
+
+  // Hasil balasan: ganti notifikasi dengan status Terkirim / Gagal (wajib agar indikator loading hilang)
+  static void replyDone(Context c, String who, String text, boolean ok) {
+    NotificationManager nm = nm(c);
+    if (Build.VERSION.SDK_INT >= 26) {
+      nm.createNotificationChannel(new NotificationChannel(CH_CHAT, "Pesan LNMusic", NotificationManager.IMPORTANCE_HIGH));
+    }
+    Notification n = new NotificationCompat.Builder(c, CH_CHAT)
+      .setSmallIcon(android.R.drawable.stat_notify_chat)
+      .setContentTitle(ok ? "Terkirim" : "Gagal terkirim")
+      .setContentText(ok ? (text == null ? "" : text) : "Buka LNMusic untuk membalas")
+      .setOnlyAlertOnce(true)
+      .setAutoCancel(true)
+      .setTimeoutAfter(ok ? 3000 : 20000)
+      .setContentIntent(open(c, 14, null))
+      .build();
+    try { nm.notify("chat-" + who, ID_CHAT, n); } catch (Throwable t) { }
   }
 }
 '''
@@ -150,6 +184,62 @@ public class LnCallReceiver extends BroadcastReceiver {
   @Override
   public void onReceive(Context context, Intent intent) {
     LnFcmService.clearCall(context);
+  }
+}
+'''
+
+REPLY_RECEIVER = r'''package com.lnmusic.app;
+
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.os.Bundle;
+import androidx.core.app.RemoteInput;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import org.json.JSONObject;
+
+/** Balas chat langsung dari notifikasi: kirim ke server (/api/push, action "reply"). */
+public class LnReplyReceiver extends BroadcastReceiver {
+  static final String KEY = "ln_reply";
+  static final String BASE = "https://lnmusic.web.id";
+
+  @Override
+  public void onReceive(final Context context, Intent intent) {
+    Bundle r = RemoteInput.getResultsFromIntent(intent);
+    String w = intent.getStringExtra("who");
+    final String who = w == null ? "" : w;
+    CharSequence cs = r == null ? null : r.getCharSequence(KEY);
+    final String text = cs == null ? "" : cs.toString().trim();
+    if (text.length() == 0) { LnFcmService.replyDone(context, who, null, false); return; }
+    final PendingResult pr = goAsync();
+    new Thread(new Runnable() {
+      @Override public void run() {
+        boolean ok = false;
+        try {
+          SharedPreferences sp = context.getSharedPreferences("ln_push", Context.MODE_PRIVATE);
+          String tok = sp.getString("tok", "");
+          if (tok != null && tok.length() > 0) {
+            JSONObject o = new JSONObject();
+            o.put("token", tok); o.put("action", "reply"); o.put("text", text);
+            HttpURLConnection h = (HttpURLConnection) new URL(BASE + "/api/push").openConnection();
+            h.setRequestMethod("POST");
+            h.setConnectTimeout(10000); h.setReadTimeout(15000);
+            h.setRequestProperty("Content-Type", "application/json");
+            h.setDoOutput(true);
+            OutputStream os = h.getOutputStream();
+            os.write(o.toString().getBytes("UTF-8"));
+            os.close();
+            ok = h.getResponseCode() == 200;
+            h.disconnect();
+          }
+        } catch (Throwable t) { ok = false; }
+        LnFcmService.replyDone(context, who, text, ok);
+        pr.finish();
+      }
+    }).start();
   }
 }
 '''
@@ -216,6 +306,14 @@ public class LnPushPlugin extends Plugin {
     } catch (Throwable e) { call.reject("firebase belum aktif: " + e.getMessage()); }
   }
 
+  // JS menitipkan token database ke native supaya balasan dari notifikasi bisa dikirim saat app tertutup
+  @PluginMethod
+  public void setAuth(PluginCall call) {
+    String t = call.getString("token", "");
+    getContext().getSharedPreferences("ln_push", Context.MODE_PRIVATE).edit().putString("tok", t == null ? "" : t).apply();
+    call.resolve();
+  }
+
   @PluginMethod
   public void getPending(PluginCall call) {
     JSObject o = new JSObject();
@@ -270,7 +368,7 @@ import shutil
 base = pathlib.Path("android/app/src/main")
 dst = base / "java/com/lnmusic/app"
 dst.mkdir(parents=True, exist_ok=True)
-for name in ["LnFcmService.java", "LnPushPlugin.java", "LnCallReceiver.java", "MainActivity.java"]:
+for name in ["LnFcmService.java", "LnPushPlugin.java", "LnCallReceiver.java", "LnReplyReceiver.java", "MainActivity.java"]:
     shutil.copy("android-overlay/" + name, dst / name)
 
 # ---- AndroidManifest ----
@@ -286,6 +384,8 @@ if ".LnFcmService" not in text:
            '        </service>\n'
            '        <receiver android:name=".LnCallReceiver" android:exported="false" />\n')
     text = text.replace("</application>", svc + "    </application>", 1)
+if ".LnReplyReceiver" not in text:
+    text = text.replace("</application>", '        <receiver android:name=".LnReplyReceiver" android:exported="false" />\n    </application>', 1)
 m = re.search(r"<activity\b[^>]*MainActivity[^>]*>", text)
 if m:
     tag = m.group(0)
@@ -503,7 +603,24 @@ LN_PUSH_JS = r'''/* LNMusic: panggilan & notifikasi chat Nuki <-> Nana lewat pus
       } catch (e) {}
     }
     try { LP.addListener('token', function () { registered = ''; register(); }); } catch (e) {}
-    if (window.lnPoll) window.lnPoll(function () { register(); }, 15000); else setInterval(register, 15000);
+    var sentTok = null;
+    function syncAuth() {   // titip token database ke native (untuk balasan dari notifikasi)
+      var t = me() ? String(DBX.tok) : '';
+      if (t === sentTok) return;
+      sentTok = t;
+      try { LP.setAuth({ token: t }).catch(function () { sentTok = null; }); } catch (e) { sentTok = null; }
+    }
+    function refreshChat() {   // ambil balasan yang masuk lewat server saat app tertutup / di latar belakang
+      try {
+        if (!me() || typeof mergeChat !== 'function') return;
+        DBX.get('chat').then(function (c) { if (Array.isArray(c)) mergeChat(c); }).catch(function () {});
+      } catch (e) {}
+    }
+    try { LP.addListener('chat', function () { setTimeout(refreshChat, 800); }); } catch (e) {}
+    window.addEventListener('ln-fg', function () { setTimeout(refreshChat, 800); });
+    function tick() { register(); syncAuth(); }
+    if (window.lnPoll) window.lnPoll(tick, 15000); else setInterval(tick, 15000);
+    setTimeout(syncAuth, 1500);
     setTimeout(function () { if (me()) askFullScreen(); }, 8000);
 
     // Layar panggilan masuk di dalam app (nada dering tetap dari notifikasi sistem)
@@ -558,6 +675,7 @@ else:
 
 (overlay / "LnFcmService.java").write_text(FCM_SERVICE, encoding="utf-8")
 (overlay / "LnCallReceiver.java").write_text(RECEIVER, encoding="utf-8")
+(overlay / "LnReplyReceiver.java").write_text(REPLY_RECEIVER, encoding="utf-8")
 (overlay / "LnPushPlugin.java").write_text(PLUGIN, encoding="utf-8")
 (overlay / "apply-push.py").write_text(APPLY_PUSH, encoding="utf-8")
 
