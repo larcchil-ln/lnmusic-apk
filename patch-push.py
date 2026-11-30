@@ -42,6 +42,9 @@ public class LnFcmService extends FirebaseMessagingService {
   static final long RING_MS = 45000;
   static volatile long callTs = 0;
   static volatile String callName = "", callFrom = "";
+  static volatile boolean answered = false;
+  static volatile long answeredAt = 0;
+  static volatile String answeredFrom = "";
 
   @Override
   public void onNewToken(String token) {
@@ -73,6 +76,8 @@ public class LnFcmService extends FirebaseMessagingService {
         LnPushPlugin.emit("chat", co);
       }
       showChat(c, name, from, d.get("body") == null ? "" : d.get("body"), fgNow);
+    } else if ("answered".equals(type)) {                       // pasangan menjawab panggilanmu
+      if (!LnPushPlugin.fg) showAnswered(c, name);
     }
   }
 
@@ -187,6 +192,26 @@ public class LnFcmService extends FirebaseMessagingService {
       ms.addMessage((String) e[0], ((Long) e[1]).longValue(), ((Boolean) e[2]).booleanValue() ? me : other);
     }
     return ms;
+  }
+
+  static void showAnswered(Context c, String name) {
+    NotificationManager nm = nm(c);
+    if (Build.VERSION.SDK_INT >= 26) {
+      nm.createNotificationChannel(new NotificationChannel(CH_CHAT, "Pesan LNMusic", NotificationManager.IMPORTANCE_HIGH));
+    }
+    Notification n = new NotificationCompat.Builder(c, CH_CHAT)
+      .setSmallIcon(ic(c, "ln_stat_call"))
+      .setColor(GREEN).setColorized(false)
+      .setLargeIcon(avatar(name))
+      .setContentTitle("Panggilan terjawab")
+      .setContentText(name + " menjawab panggilanmu")
+      .setCategory(NotificationCompat.CATEGORY_STATUS)
+      .setPriority(NotificationCompat.PRIORITY_HIGH)
+      .setAutoCancel(true)
+      .setTimeoutAfter(10000)
+      .setContentIntent(open(c, 16, null))
+      .build();
+    try { nm.notify("answered", ID_CHAT + 1, n); } catch (Throwable t) { }
   }
 
   static void showChat(Context c, String name, String from, String body, boolean fgNow) {
@@ -363,7 +388,11 @@ public class LnPushPlugin extends Plugin {
     if (i == null) return;
     if (i.getBooleanExtra("ln_answer", false)) {
       i.removeExtra("ln_answer");
+      LnFcmService.answered = true;
+      LnFcmService.answeredAt = System.currentTimeMillis();
+      LnFcmService.answeredFrom = LnFcmService.callFrom;
       LnFcmService.clearCall(getContext());
+      emit("callAnswered", new JSObject());
     }
   }
 
@@ -397,6 +426,17 @@ public class LnPushPlugin extends Plugin {
     o.put("active", active);
     o.put("name", LnFcmService.callName);
     o.put("from", LnFcmService.callFrom);
+    call.resolve(o);
+  }
+
+  // JS menanyakan: apakah tombol "Jawab" di notifikasi baru saja ditekan? (sekali ambil)
+  @PluginMethod
+  public void takeAnswered(PluginCall call) {
+    JSObject o = new JSObject();
+    boolean a = LnFcmService.answered && System.currentTimeMillis() - LnFcmService.answeredAt < 60000;
+    o.put("answered", a);
+    o.put("from", LnFcmService.answeredFrom);
+    LnFcmService.answered = false;
     call.resolve(o);
   }
 
@@ -585,13 +625,27 @@ LN_PUSH_JS = r'''/* LNMusic: panggilan & notifikasi chat Nuki <-> Nana lewat pus
   }
 
   /* ===== Tombol "Panggil" ===== */
-  var calling = false, callTimer = 0, btn = null;
+  var calling = false, callTimer = 0, btn = null, answeredUntil = 0, pollTimer = 0;
   function label() {
     var u = who(); if (!btn || !u) return;
-    btn.textContent = calling ? '📵 Batalkan panggilan' : '📞 Panggil ' + NAMES[PARTNER[u]];
-    btn.style.background = calling ? '#52525b' : '#16a34a';
+    var ans = Date.now() < answeredUntil;
+    btn.textContent = ans ? '✅ Terjawab' : calling ? '📵 Memanggil… (batalkan)' : '📞 Panggil ' + NAMES[PARTNER[u]];
+    btn.style.background = ans ? '#15803d' : calling ? '#52525b' : '#16a34a';
   }
-  function endCalling() { calling = false; clearTimeout(callTimer); label(); }
+  function endCalling() { calling = false; clearTimeout(callTimer); clearInterval(pollTimer); label(); }
+  // Penelepon: tanya server tiap 2 detik apakah panggilan sudah dijawab
+  function startPoll() {
+    clearInterval(pollTimer);
+    pollTimer = setInterval(function () {
+      if (!calling) { clearInterval(pollTimer); return; }
+      post({ action: 'status' }).then(function (j) { if (j && j.state === 'answered') callAnswered(); }).catch(function () {});
+    }, 2000);
+  }
+  function callAnswered() {
+    var u = who(); endCalling();
+    answeredUntil = Date.now() + 6000; label(); setTimeout(label, 6100);
+    toast('✅ ' + (u ? NAMES[PARTNER[u]] : 'Pasanganmu') + ' menjawab panggilan');
+  }
   function onCallClick() {
     var u = who(); if (!u) return;
     if (!me()) return askLogin();
@@ -611,6 +665,7 @@ LN_PUSH_JS = r'''/* LNMusic: panggilan & notifikasi chat Nuki <-> Nana lewat pus
       if (!j.sent) return toast('Panggilan gagal terkirim' + (j.why ? ': ' + j.why : ', coba lagi'));
       calling = true; label(); toast('Memanggil ' + NAMES[PARTNER[u]] + '…');
       callTimer = setTimeout(endCalling, 45000);
+      startPoll();
     }).catch(function () { btn.disabled = false; toast('Tidak bisa menghubungi server'); });
   }
   function place() {
@@ -705,6 +760,27 @@ LN_PUSH_JS = r'''/* LNMusic: panggilan & notifikasi chat Nuki <-> Nana lewat pus
     setTimeout(syncAuth, 1500);
     setTimeout(function () { if (me()) askFullScreen(); }, 8000);
 
+    // Dijawab: langsung ke room yang ada (bukan Beranda) + kabari penelepon bahwa panggilan terjawab
+    function goRoom(onlyIfHome) {
+      if (!onlyIfHome) { try { if (typeof closeFullscreenPlayer === 'function') closeFullscreenPlayer(); } catch (e) {} }
+      try {
+        var t = typeof curTab === 'undefined' ? '' : curTab;
+        if (t !== 'together' && (!onlyIfHome || t === 'online')) switchTab('together');
+      } catch (e) {}
+    }
+    function answered() {
+      goRoom();
+      setTimeout(function () { goRoom(true); }, 800); setTimeout(function () { goRoom(true); }, 2200);   // jaga-jaga kalau app masih memuat dan kembali ke Beranda
+      toast('Tersambung. Ayo ngobrol di room 💚');
+      if (me()) post({ action: 'answer' }).catch(function () {});
+    }
+    function takeAnswered() {   // tombol "Jawab" di notifikasi sistem
+      try { LP.takeAnswered().then(function (r) { if (r && r.answered) { hideUI(); answered(); } }).catch(function () {}); } catch (e) {}
+    }
+    try { LP.addListener('callAnswered', function () { setTimeout(takeAnswered, 150); }); } catch (e) {}
+    window.addEventListener('ln-fg', function () { setTimeout(takeAnswered, 300); });
+    setTimeout(takeAnswered, 900);
+
     // Layar panggilan masuk di dalam app (nada dering tetap dari notifikasi sistem)
     var ui = null, uiTimer = 0;
     function hideUI() { clearTimeout(uiTimer); if (ui) { ui.remove(); ui = null; } }
@@ -724,7 +800,7 @@ LN_PUSH_JS = r'''/* LNMusic: panggilan & notifikasi chat Nuki <-> Nana lewat pus
         b.textContent = txt; w.appendChild(b); w.appendChild(document.createTextNode(cap)); row.appendChild(w); return b;
       }
       mk('#dc2626', '✖', 'Tolak').onclick = function () { LP.stopRing().catch(function () {}); hideUI(); };
-      mk('#16a34a', '✔', 'Jawab').onclick = function () { LP.stopRing().catch(function () {}); hideUI(); toast('Tersambung. Ayo ngobrol di room 💚'); };
+      mk('#16a34a', '✔', 'Jawab').onclick = function () { LP.stopRing().catch(function () {}); hideUI(); answered(); };
       [a, t, s, row].forEach(function (x) { ui.appendChild(x); });
       document.body.appendChild(ui);
       uiTimer = setTimeout(hideUI, 45000);
