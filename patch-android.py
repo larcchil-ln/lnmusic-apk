@@ -354,7 +354,7 @@ base = pathlib.Path("android/app/src/main")
 dst = base / "java/com/lnmusic/app"
 dst.mkdir(parents=True, exist_ok=True)
 
-for name in ["MainActivity.java", "PlayService.java", "BackgroundPlayPlugin.java", "MusicService.java", "LocalMusicPlugin.java"]:
+for name in ["MainActivity.java", "PlayService.java", "BackgroundPlayPlugin.java", "MusicService.java", "LocalMusicPlugin.java", "RoomService.java"]:
     shutil.copy("android-overlay/" + name, dst / name)
 
 manifest = base / "AndroidManifest.xml"
@@ -391,6 +391,7 @@ if additions:
 services = [
     (".PlayService", '        <service android:name=".PlayService" android:exported="false" android:foregroundServiceType="mediaPlayback" />'),
     (".MusicService", '        <service android:name=".MusicService" android:exported="false" android:foregroundServiceType="mediaPlayback" />'),
+    (".RoomService", '        <service android:name=".RoomService" android:exported="false" android:foregroundServiceType="mediaPlayback" />'),
 ]
 for name, declaration in services:
     if 'android:name="' + name + '"' not in text:
