@@ -1,6 +1,3 @@
-# Taruh sebagai .github/workflows/build-apk.yml di repo lnmusic-apk (timpa isi yang lama).
-# Kalau file lnmusic-main-final.zip ada di root repo ini, web yang dibundel ke APK diambil dari situ.
-# Kalau tidak ada, web diambil dari repo lnmusic (branch web_ref).
 name: Build APK
 on:
   workflow_dispatch:
@@ -12,6 +9,7 @@ on:
     branches: [main]
     paths:
       - 'patch-android.py'
+      - 'patch-push.py'
       - 'lnmusic-apk.zip'
       - 'lnmusic-main-final.zip'
       - '.github/workflows/build-apk.yml'
@@ -44,11 +42,12 @@ jobs:
           test -f web-source/index.html && test -f web-source/ln-local.js
 
       - name: Siapkan proyek Android
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
           ls -la lnmusic-apk.zip
           unzip -l lnmusic-apk.zip | head -25
           unzip -q lnmusic-apk.zip -d project
-          # Kalau isi zip ada di dalam satu folder, naikkan ke project/
           C=$(find project -maxdepth 3 -name capacitor.config.json | head -n1)
           if [ -z "$C" ]; then
             echo "capacitor.config.json tidak ada di lnmusic-apk.zip. Isi project:"; find project -maxdepth 3 | head -50; exit 1
@@ -59,7 +58,7 @@ jobs:
           mkdir -p project/www
           rsync -a --delete --exclude '.git' --exclude 'api' web-source/ project/www/
           python3 patch-android.py project
-          # Request jaringan lewat HTTP native supaya tidak kena CORS dari origin https://localhost
+          python3 patch-push.py project
           python3 - <<'PY'
           import json, pathlib
           p = pathlib.Path('project/capacitor.config.json')
@@ -71,6 +70,8 @@ jobs:
           npm install
           npx cap add android
           python3 android-overlay/apply.py
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then printf '%s' "$GOOGLE_SERVICES_JSON" > google-services.json; else echo '::warning::Secret GOOGLE_SERVICES_JSON belum dibuat, notifikasi push tidak aktif di APK ini'; fi
+          python3 android-overlay/apply-push.py
           npx cap sync android
 
       - name: Build APK debug
