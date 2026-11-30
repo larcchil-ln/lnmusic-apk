@@ -332,8 +332,14 @@ LN_PUSH_JS = r'''/* LNMusic: panggilan & notifikasi chat Nuki <-> Nana lewat pus
     try { if (session === 'nuki' || session === 'nana') return session; } catch (e) {}
     return '';
   }
-  function me() {    // sama, tapi hanya kalau token database ada (dibutuhkan untuk memanggil server)
-    try { if (who() && DBX && DBX.tok) return session; } catch (e) {}
+  function tokOk() {   // token database ada, milik akun yang sedang masuk, dan belum kedaluwarsa
+    try {
+      var p = String(DBX.tok || '').split('.');
+      return p.length === 3 && p[0] === session && +p[1] > Date.now() + 60000;
+    } catch (e) { return false; }
+  }
+  function me() {    // sama, tapi hanya kalau token database valid (dibutuhkan untuk memanggil server)
+    try { if (who() && tokOk()) return session; } catch (e) {}
     return '';
   }
   function apiUrl(p) { try { return typeof lnApiUrl === 'function' ? lnApiUrl(p) : p; } catch (e) { return p; } }
@@ -346,6 +352,56 @@ LN_PUSH_JS = r'''/* LNMusic: panggilan & notifikasi chat Nuki <-> Nana lewat pus
   }
   window.lnPushApi = post;
 
+  /* ===== Sambung ulang sesi database (token habis / hilang) tanpa harus logout ===== */
+  var dlg = null;
+  function closeDlg() { if (dlg) { dlg.remove(); dlg = null; } }
+  function askLogin() {
+    var u = who(); if (!u || dlg) return;
+    dlg = document.createElement('div'); dlg.id = 'ln-reauth';
+    dlg.style.cssText = 'position:fixed;inset:0;z-index:2147483100;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;padding:20px;font-family:system-ui,sans-serif';
+    var f = document.createElement('form');
+    f.style.cssText = 'width:100%;max-width:340px;background:#18181b;border:1px solid #27272a;border-radius:20px;padding:20px;color:#fff;display:flex;flex-direction:column;gap:12px';
+    var t = document.createElement('div'); t.style.cssText = 'font-size:17px;font-weight:800'; t.textContent = 'Sambungkan ulang sesi';
+    var d = document.createElement('div'); d.style.cssText = 'font-size:13px;color:#a1a1aa;line-height:1.5';
+    d.textContent = 'Sesi database ' + NAMES[u] + ' sudah habis. Masukkan password sekali lagi supaya bisa memanggil dan kirim notifikasi chat.';
+    var inp = document.createElement('input'); inp.type = 'password'; inp.autocomplete = 'current-password'; inp.placeholder = 'Password';
+    inp.style.cssText = 'height:46px;border-radius:12px;border:1px solid #3f3f46;background:#09090b;color:#fff;padding:0 14px;font-size:15px;outline:none';
+    var err = document.createElement('div'); err.style.cssText = 'font-size:12px;color:#f87171;min-height:16px';
+    var row = document.createElement('div'); row.style.cssText = 'display:flex;gap:10px';
+    var no = document.createElement('button'); no.type = 'button'; no.textContent = 'Nanti';
+    no.style.cssText = 'flex:1;height:44px;border-radius:999px;border:0;background:#3f3f46;color:#fff;font-weight:700;font-size:14px';
+    var ok = document.createElement('button'); ok.type = 'submit'; ok.textContent = 'Sambungkan';
+    ok.style.cssText = 'flex:1;height:44px;border-radius:999px;border:0;background:#16a34a;color:#fff;font-weight:700;font-size:14px';
+    no.onclick = closeDlg;
+    f.onsubmit = function (e) {
+      e.preventDefault();
+      var pw = inp.value; if (!pw) return;
+      ok.disabled = true; err.textContent = '';
+      fetch(apiUrl('/api/store'), {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'auth', user: u, pass: pw })
+      }).then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (j) { j.status = r.status; return j; });
+      }).then(function (j) {
+        ok.disabled = false;
+        if (j.token) {
+          DBX.tok = j.token; DBX.warned = false;
+          try { localStorage.setItem('ln_dbtoken', j.token); } catch (x) {}
+          closeDlg(); toast('Sesi tersambung. Silakan panggil lagi 💚');
+          try { if (typeof dbHydrate === 'function') dbHydrate(); } catch (x) {}
+          return;
+        }
+        if (j.status === 401) err.textContent = 'Password salah';
+        else if (j.status === 429) err.textContent = 'Terlalu banyak percobaan, tunggu sekitar 10 menit';
+        else err.textContent = 'Server database bermasalah (' + j.status + '). Cek env di Vercel.';
+      }).catch(function () { ok.disabled = false; err.textContent = 'Tidak bisa menghubungi server. Cek internet.'; });
+    };
+    row.appendChild(no); row.appendChild(ok);
+    [t, d, inp, err, row].forEach(function (x) { f.appendChild(x); });
+    dlg.appendChild(f); document.body.appendChild(dlg);
+    setTimeout(function () { try { inp.focus(); } catch (x) {} }, 100);
+  }
+
   /* ===== Tombol "Panggil" ===== */
   var calling = false, callTimer = 0, btn = null;
   function label() {
@@ -356,7 +412,7 @@ LN_PUSH_JS = r'''/* LNMusic: panggilan & notifikasi chat Nuki <-> Nana lewat pus
   function endCalling() { calling = false; clearTimeout(callTimer); label(); }
   function onCallClick() {
     var u = who(); if (!u) return;
-    if (!me()) return toast('Sesi database habis. Tekan Keluar Akun, lalu login lagi, baru bisa memanggil.');
+    if (!me()) return askLogin();
     if (calling) {
       post({ action: 'cancel' }).catch(function () {});
       endCalling(); toast('Panggilan dibatalkan');
@@ -365,6 +421,7 @@ LN_PUSH_JS = r'''/* LNMusic: panggilan & notifikasi chat Nuki <-> Nana lewat pus
     btn.disabled = true;
     post({ action: 'call' }).then(function (j) {
       btn.disabled = false;
+      if (j.status === 401) { DBX.tok = ''; try { localStorage.removeItem('ln_dbtoken'); } catch (x) {} return askLogin(); }
       if (j.status === 501) return toast('Server push belum diatur (FIREBASE_SERVICE_ACCOUNT)');
       if (j.status === 429) return toast(j.error || 'Terlalu sering memanggil');
       if (!j.ok) return toast(j.error || 'Gagal memanggil');
@@ -408,6 +465,7 @@ LN_PUSH_JS = r'''/* LNMusic: panggilan & notifikasi chat Nuki <-> Nana lewat pus
   function init() {
     hookChat(); setTimeout(hookChat, 1500); setTimeout(hookChat, 4000);
     if (window.lnPoll) window.lnPoll(place, 2000); else setInterval(place, 2000);
+    setTimeout(function () { if (who() && !me()) askLogin(); }, 2500);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 
