@@ -51,7 +51,8 @@ NEW = r'''  // Edge-to-edge: isi app sampai ke area poni/status bar. Bilah navig
     ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
       Insets i = insets.getInsets(WindowInsetsCompat.Type.navigationBars() | WindowInsetsCompat.Type.ime() | WindowInsetsCompat.Type.displayCutout());
       v.setPadding(i.left, 0, i.right, i.bottom);
-      return insets;
+      // bilah navigasi sudah jadi padding: jangan teruskan ke WebView (env(safe-area-inset-bottom) jadi 0, tidak dobel)
+      return new WindowInsetsCompat.Builder(insets).setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.NONE).build();
     });
     ViewCompat.requestApplyInsets(root);
   }
