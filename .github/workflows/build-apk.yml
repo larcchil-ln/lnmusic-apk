@@ -60,6 +60,7 @@ jobs:
           rsync -a --delete --exclude '.git' --exclude 'api' web-source/ project/www/
           python3 patch-android.py project
           python3 patch-push.py project
+          python3 patch-edge.py project
           python3 optimize-web.py project/www
           python3 - <<'PY'
           import json, pathlib
