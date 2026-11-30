@@ -1,0 +1,348 @@
+#!/usr/bin/env python3
+"""Tambah push FCM (panggilan + chat) ke proyek APK LNMusic.
+Dipanggil dari build-apk.yml:  python3 patch-push.py project
+Menulis file Java ke android-overlay/ dan apply-push.py (dijalankan setelah apply.py)."""
+import pathlib
+import sys
+
+root = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "project")
+overlay = root / "android-overlay"
+
+FCM_SERVICE = r'''package com.lnmusic.app;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.media.AudioAttributes;
+import android.media.RingtoneManager;
+import android.net.Uri;
+import android.os.Build;
+import androidx.core.app.NotificationCompat;
+import com.getcapacitor.JSObject;
+import com.google.firebase.messaging.FirebaseMessagingService;
+import com.google.firebase.messaging.RemoteMessage;
+import java.util.Map;
+
+/** Menerima push dari server (data-only, prioritas tinggi): call / cancel / chat. Jalan walau app ditutup. */
+public class LnFcmService extends FirebaseMessagingService {
+  static final String CH_CALL = "lnmusic_call_v1", CH_CHAT = "lnmusic_chat_v1";
+  static final int ID_CALL = 7001, ID_CHAT = 7002;
+  static final long RING_MS = 45000;
+  static volatile long callTs = 0;
+  static volatile String callName = "", callFrom = "";
+
+  @Override
+  public void onNewToken(String token) {
+    JSObject o = new JSObject();
+    o.put("token", token);
+    LnPushPlugin.emit("token", o);
+  }
+
+  @Override
+  public void onMessageReceived(RemoteMessage m) {
+    Map<String, String> d = m.getData();
+    if (d == null) return;
+    String type = d.get("type");
+    if (type == null) return;
+    Context c = getApplicationContext();
+    long ts = 0;
+    try { ts = Long.parseLong(String.valueOf(d.get("ts"))); } catch (Exception e) { ts = System.currentTimeMillis(); }
+    String name = d.get("name") == null ? "Pasanganmu" : d.get("name");
+    String from = d.get("from") == null ? "" : d.get("from");
+    if ("call".equals(type)) {
+      if (System.currentTimeMillis() - ts > RING_MS) return;   // terlambat sampai: jangan berdering lagi
+      showCall(c, name, from);
+    } else if ("cancel".equals(type)) {
+      clearCall(c);
+    } else if ("chat".equals(type)) {
+      if (LnPushPlugin.fg) return;                              // app sedang dibuka: chat sudah tampil di layar
+      showChat(c, name, from, d.get("body") == null ? "" : d.get("body"));
+    }
+  }
+
+  private static NotificationManager nm(Context c) { return (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE); }
+
+  private static PendingIntent open(Context c, int code, String extra) {
+    Intent i = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+    if (extra != null) i.putExtra(extra, true);
+    return PendingIntent.getActivity(c, code, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+  }
+
+  static void showCall(Context c, String name, String from) {
+    callTs = System.currentTimeMillis(); callName = name; callFrom = from;
+    NotificationManager nm = nm(c);
+    Uri ring = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
+    long[] vib = new long[] { 0, 800, 600, 800, 600, 800, 600, 800 };
+    if (Build.VERSION.SDK_INT >= 26) {
+      NotificationChannel ch = new NotificationChannel(CH_CALL, "Panggilan LNMusic", NotificationManager.IMPORTANCE_HIGH);
+      AudioAttributes aa = new AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).setContentType(AudioAttributes.CONTENT_TYPE_SONIC).build();
+      ch.setSound(ring, aa);
+      ch.enableVibration(true); ch.setVibrationPattern(vib);
+      ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+      nm.createNotificationChannel(ch);
+    }
+    PendingIntent full = open(c, 11, "ln_ring");
+    PendingIntent answer = open(c, 12, "ln_answer");
+    Intent dec = new Intent(c, LnCallReceiver.class).setAction("com.lnmusic.app.CALL_DECLINE");
+    PendingIntent decline = PendingIntent.getBroadcast(c, 13, dec, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+
+    NotificationCompat.Builder b = new NotificationCompat.Builder(c, CH_CALL)
+      .setSmallIcon(android.R.drawable.sym_call_incoming)
+      .setContentTitle(name)
+      .setContentText("Panggilan masuk di LNMusic")
+      .setCategory(NotificationCompat.CATEGORY_CALL)
+      .setPriority(NotificationCompat.PRIORITY_MAX)
+      .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+      .setOngoing(true).setAutoCancel(false)
+      .setTimeoutAfter(RING_MS)
+      .setSound(ring).setVibrate(vib)
+      .setFullScreenIntent(full, true)
+      .setContentIntent(full);
+    try {
+      androidx.core.app.Person p = new androidx.core.app.Person.Builder().setName(name).setImportant(true).build();
+      b.setStyle(NotificationCompat.CallStyle.forIncomingCall(p, decline, answer));
+    } catch (Throwable t) {
+      b.addAction(0, "Tolak", decline).addAction(0, "Angkat", answer);
+    }
+    Notification n = b.build();
+    n.flags |= Notification.FLAG_INSISTENT;   // nada dering diulang sampai diangkat / ditolak / habis waktu
+    try { nm.notify(ID_CALL, n); } catch (Throwable t) { }
+    JSObject o = new JSObject();
+    o.put("name", name); o.put("from", from);
+    LnPushPlugin.emit("call", o);
+  }
+
+  static void clearCall(Context c) {
+    callTs = 0;
+    try { nm(c).cancel(ID_CALL); } catch (Throwable t) { }
+    LnPushPlugin.emit("callEnded", new JSObject());
+  }
+
+  static void showChat(Context c, String name, String from, String body) {
+    NotificationManager nm = nm(c);
+    if (Build.VERSION.SDK_INT >= 26) {
+      nm.createNotificationChannel(new NotificationChannel(CH_CHAT, "Pesan LNMusic", NotificationManager.IMPORTANCE_HIGH));
+    }
+    Notification n = new NotificationCompat.Builder(c, CH_CHAT)
+      .setSmallIcon(android.R.drawable.stat_notify_chat)
+      .setContentTitle(name)
+      .setContentText(body)
+      .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
+      .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+      .setPriority(NotificationCompat.PRIORITY_HIGH)
+      .setDefaults(NotificationCompat.DEFAULT_ALL)
+      .setAutoCancel(true)
+      .setContentIntent(open(c, 14, null))
+      .build();
+    try { nm.notify("chat-" + from, ID_CHAT, n); } catch (Throwable t) { }
+  }
+}
+'''
+
+RECEIVER = r'''package com.lnmusic.app;
+
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+
+/** Tombol "Tolak" di notifikasi panggilan. */
+public class LnCallReceiver extends BroadcastReceiver {
+  @Override
+  public void onReceive(Context context, Intent intent) {
+    LnFcmService.clearCall(context);
+  }
+}
+'''
+
+PLUGIN = r'''package com.lnmusic.app;
+
+import android.app.NotificationManager;
+import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Build;
+import android.provider.Settings;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import com.google.android.gms.tasks.OnCompleteListener;
+import com.google.android.gms.tasks.Task;
+import com.google.firebase.messaging.FirebaseMessaging;
+
+@CapacitorPlugin(name = "LnPush")
+public class LnPushPlugin extends Plugin {
+  static volatile boolean fg = false;
+  static LnPushPlugin inst;
+
+  static void emit(String ev, JSObject data) {
+    try { if (inst != null) inst.notifyListeners(ev, data); } catch (Throwable t) { }
+  }
+
+  @Override
+  public void load() {
+    inst = this;
+    try { if (getActivity() != null) consume(getActivity().getIntent()); } catch (Throwable t) { }
+  }
+
+  @Override
+  protected void handleOnNewIntent(Intent intent) {
+    super.handleOnNewIntent(intent);
+    consume(intent);
+  }
+
+  // Tombol "Angkat" di notifikasi membuka app dengan extra ln_answer: hentikan dering.
+  private void consume(Intent i) {
+    if (i == null) return;
+    if (i.getBooleanExtra("ln_answer", false)) {
+      i.removeExtra("ln_answer");
+      LnFcmService.clearCall(getContext());
+    }
+  }
+
+  @PluginMethod
+  public void getToken(final PluginCall call) {
+    try {
+      FirebaseMessaging.getInstance().getToken().addOnCompleteListener(new OnCompleteListener<String>() {
+        @Override public void onComplete(Task<String> t) {
+          if (t.isSuccessful() && t.getResult() != null) {
+            JSObject o = new JSObject();
+            o.put("token", t.getResult());
+            call.resolve(o);
+          } else call.reject("token gagal");
+        }
+      });
+    } catch (Throwable e) { call.reject("firebase belum aktif: " + e.getMessage()); }
+  }
+
+  @PluginMethod
+  public void getPending(PluginCall call) {
+    JSObject o = new JSObject();
+    boolean active = LnFcmService.callTs > 0 && System.currentTimeMillis() - LnFcmService.callTs < LnFcmService.RING_MS;
+    o.put("active", active);
+    o.put("name", LnFcmService.callName);
+    o.put("from", LnFcmService.callFrom);
+    call.resolve(o);
+  }
+
+  @PluginMethod
+  public void stopRing(PluginCall call) {
+    LnFcmService.clearCall(getContext());
+    call.resolve();
+  }
+
+  @PluginMethod
+  public void fullScreenOk(PluginCall call) {
+    boolean ok = true;
+    try {
+      if (Build.VERSION.SDK_INT >= 34) {
+        NotificationManager nm = (NotificationManager) getContext().getSystemService(Context.NOTIFICATION_SERVICE);
+        ok = nm.canUseFullScreenIntent();
+      }
+    } catch (Throwable t) { }
+    JSObject o = new JSObject();
+    o.put("ok", ok);
+    call.resolve(o);
+  }
+
+  @PluginMethod
+  public void fullScreenSettings(PluginCall call) {
+    try {
+      Intent i;
+      if (Build.VERSION.SDK_INT >= 34) {
+        i = new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:" + getContext().getPackageName()));
+      } else {
+        i = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getContext().getPackageName());
+      }
+      i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+      getContext().startActivity(i);
+      call.resolve();
+    } catch (Throwable e) { call.reject("gagal membuka pengaturan"); }
+  }
+}
+'''
+
+APPLY_PUSH = r'''import pathlib
+import re
+import shutil
+
+base = pathlib.Path("android/app/src/main")
+dst = base / "java/com/lnmusic/app"
+dst.mkdir(parents=True, exist_ok=True)
+for name in ["LnFcmService.java", "LnPushPlugin.java", "LnCallReceiver.java", "MainActivity.java"]:
+    shutil.copy("android-overlay/" + name, dst / name)
+
+# ---- AndroidManifest ----
+manifest = base / "AndroidManifest.xml"
+text = manifest.read_text(encoding="utf-8")
+for perm in ["USE_FULL_SCREEN_INTENT", "POST_NOTIFICATIONS", "VIBRATE", "WAKE_LOCK"]:
+    full = "android.permission." + perm
+    if full not in text:
+        text = text.replace("<application", '<uses-permission android:name="' + full + '" />\n    <application', 1)
+if ".LnFcmService" not in text:
+    svc = ('        <service android:name=".LnFcmService" android:exported="false">\n'
+           '            <intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT" /></intent-filter>\n'
+           '        </service>\n'
+           '        <receiver android:name=".LnCallReceiver" android:exported="false" />\n')
+    text = text.replace("</application>", svc + "    </application>", 1)
+m = re.search(r"<activity\b[^>]*MainActivity[^>]*>", text)
+if m:
+    tag = m.group(0)
+    add = ""
+    if "android:showWhenLocked" not in tag:
+        add += ' android:showWhenLocked="true"'
+    if "android:turnScreenOn" not in tag:
+        add += ' android:turnScreenOn="true"'
+    if add:
+        text = text.replace(tag, tag[:-1] + add + ">", 1)
+manifest.write_text(text, encoding="utf-8")
+
+# ---- Gradle: Firebase Messaging (+ plugin google-services kalau google-services.json ada) ----
+root_gradle = pathlib.Path("android/build.gradle")
+rg = root_gradle.read_text(encoding="utf-8")
+if "com.google.gms:google-services" not in rg:
+    rg = re.sub(r"(classpath\s+['\"]com\.android\.tools\.build:gradle[^'\"]*['\"])",
+                r"\1\n        classpath 'com.google.gms:google-services:4.4.2'", rg, 1)
+    root_gradle.write_text(rg, encoding="utf-8")
+
+app_gradle = pathlib.Path("android/app/build.gradle")
+ag = app_gradle.read_text(encoding="utf-8")
+if "firebase-messaging" not in ag:
+    ag = re.sub(r"dependencies\s*\{", "dependencies {\n    implementation 'com.google.firebase:firebase-messaging:24.0.1'", ag, 1)
+gs = pathlib.Path("google-services.json")
+if gs.exists() and gs.read_text(encoding="utf-8").strip():
+    shutil.copy(gs, pathlib.Path("android/app/google-services.json"))
+    if "com.google.gms.google-services" not in ag:
+        ag += "\napply plugin: 'com.google.gms.google-services'\n"
+    print("LNMusic push: google-services.json dipasang, FCM aktif.")
+else:
+    print("PERINGATAN: google-services.json tidak ada. APK tetap jadi, tapi notifikasi push TIDAK aktif.")
+app_gradle.write_text(ag, encoding="utf-8")
+print("LNMusic push (panggilan + chat) diterapkan.")
+'''
+
+(overlay / "LnFcmService.java").write_text(FCM_SERVICE, encoding="utf-8")
+(overlay / "LnCallReceiver.java").write_text(RECEIVER, encoding="utf-8")
+(overlay / "LnPushPlugin.java").write_text(PLUGIN, encoding="utf-8")
+(overlay / "apply-push.py").write_text(APPLY_PUSH, encoding="utf-8")
+
+# ---- MainActivity (overlay): daftarkan plugin + tandai app di depan / belakang ----
+ma_path = overlay / "MainActivity.java"
+ma = ma_path.read_text(encoding="utf-8")
+if "LnPushPlugin" not in ma:
+    reg_old = "    registerPlugin(LocalMusicPlugin.class);\n"
+    pause_old = "    super.onPause();\n    inBg = true;"
+    resume_old = "@Override public void onResume() { super.onResume(); inBg = false;"
+    for s in (reg_old, pause_old, resume_old):
+        if s not in ma:
+            raise SystemExit("MainActivity berubah, patch push dibatalkan: " + s.strip()[:40])
+    ma = ma.replace(reg_old, reg_old + "    registerPlugin(LnPushPlugin.class);\n", 1)
+    ma = ma.replace(pause_old, "    super.onPause();\n    LnPushPlugin.fg = false;\n    inBg = true;", 1)
+    ma = ma.replace(resume_old, "@Override public void onResume() { super.onResume(); LnPushPlugin.fg = true; inBg = false;", 1)
+    ma_path.write_text(ma, encoding="utf-8")
+print("patch-push: file Java + apply-push.py siap.")
