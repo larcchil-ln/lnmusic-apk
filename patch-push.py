@@ -51,7 +51,7 @@ public class LnFcmService extends FirebaseMessagingService {
     long ts = 0;
     try { ts = Long.parseLong(String.valueOf(d.get("ts"))); } catch (Exception e) { ts = System.currentTimeMillis(); }
     String name = d.get("name") == null ? "Pasanganmu" : d.get("name");
-    String from = d.get("from") == null ? "" : d.get("from");
+    String from = d.get("who") != null ? d.get("who") : (d.get("from") == null ? "" : d.get("from"));
     if ("call".equals(type)) {
       if (System.currentTimeMillis() - ts > RING_MS) return;   // terlambat sampai: jangan berdering lagi
       showCall(c, name, from);
