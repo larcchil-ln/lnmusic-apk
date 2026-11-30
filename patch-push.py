@@ -79,7 +79,7 @@ public class LnFcmService extends FirebaseMessagingService {
     if (Build.VERSION.SDK_INT >= 26) {
       NotificationChannel ch = new NotificationChannel(CH_CALL, "Panggilan LNMusic", NotificationManager.IMPORTANCE_HIGH);
       AudioAttributes aa = new AudioAttributes.Builder()
-        .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).setContentType(AudioAttributes.CONTENT_TYPE_SONIC).build();
+        .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build();
       ch.setSound(ring, aa);
       ch.enableVibration(true); ch.setVibrationPattern(vib);
       ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
@@ -102,12 +102,8 @@ public class LnFcmService extends FirebaseMessagingService {
       .setSound(ring).setVibrate(vib)
       .setFullScreenIntent(full, true)
       .setContentIntent(full);
-    try {
-      androidx.core.app.Person p = new androidx.core.app.Person.Builder().setName(name).setImportant(true).build();
-      b.setStyle(NotificationCompat.CallStyle.forIncomingCall(p, decline, answer));
-    } catch (Throwable t) {
-      b.addAction(0, "Tolak", decline).addAction(0, "Angkat", answer);
-    }
+    // Tombol pakai teks sendiri (Tolak / Jawab), bukan CallStyle bawaan sistem yang labelnya tidak bisa diubah
+    b.addAction(0, "Tolak", decline).addAction(0, "Jawab", answer);
     Notification n = b.build();
     n.flags |= Notification.FLAG_INSISTENT;   // nada dering diulang sampai diangkat / ditolak / habis waktu
     try { nm.notify(ID_CALL, n); } catch (Throwable t) { }
@@ -196,7 +192,7 @@ public class LnPushPlugin extends Plugin {
     consume(intent);
   }
 
-  // Tombol "Angkat" di notifikasi membuka app dengan extra ln_answer: hentikan dering.
+  // Tombol "Jawab" di notifikasi membuka app dengan extra ln_answer: hentikan dering.
   private void consume(Intent i) {
     if (i == null) return;
     if (i.getBooleanExtra("ln_answer", false)) {
