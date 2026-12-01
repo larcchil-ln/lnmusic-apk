@@ -276,7 +276,7 @@ if ".LnCallService" not in text:
         '        <service android:name=".LnCallService" android:exported="false" android:foregroundServiceType="microphone" />\n    </application>', 1)
 # Picture-in-Picture: Back mengecilkan layar panggilan, panggilan tetap berjalan.
 # PiP ditangani Activity; LnCallService tetap menjadi pemilik lifecycle audio.
-activity = re.search(r"<activity\\b[^>]*MainActivity[^>]*>", text)
+activity = re.search(r"<activity\b[^>]*MainActivity[^>]*>", text)
 if activity:
     tag = activity.group(0)
     if "android:supportsPictureInPicture" not in tag:
