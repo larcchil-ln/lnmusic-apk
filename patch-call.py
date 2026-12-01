@@ -376,24 +376,21 @@ if not chat_path.exists():
 chat = chat_path.read_text(encoding="utf-8")
 
 mini_css = r"""
-#cl .cl-top{justify-content:space-between;width:100%}
-#cl .cl-minimize,#cl .cl-restore{width:42px;height:42px;border:1px solid rgba(255,255,255,.18);border-radius:14px;background:rgba(255,255,255,.09);color:#fff;display:grid;place-items:center;flex:none}
-#cl .cl-minimize svg,#cl .cl-restore svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-#cl .cl-mini-meta{display:none;align-items:center;gap:10px;min-width:0;flex:1}
-#cl .cl-mini-av{width:42px;height:42px;border-radius:50%;overflow:hidden;flex:none;background:#16452d;display:grid;place-items:center}
-#cl .cl-mini-av img{width:100%;height:100%;object-fit:cover}
-#cl .cl-mini-copy{display:flex;flex-direction:column;gap:2px;min-width:0}
-#cl .cl-mini-copy b{font:700 13px system-ui,sans-serif;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#cl .cl-mini-copy small{font:500 11px system-ui,sans-serif;color:rgba(255,255,255,.68)}
-#cl .cl-min-actions{display:none;align-items:center;gap:7px}
-#cl .cl-end-mini{width:40px;height:40px;border:0;border-radius:50%;background:#ef4444;color:#fff;display:grid;place-items:center}
-#cl .cl-end-mini svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;transform:rotate(135deg)}
-#cl.minimized{inset:auto 12px auto 12px;top:calc(10px + env(safe-area-inset-top,0px));height:68px;min-height:68px;padding:8px 10px;border:1px solid rgba(255,255,255,.13);border-radius:18px;display:flex;flex-direction:row;justify-content:space-between;gap:8px;background:rgba(7,25,16,.97);box-shadow:0 12px 38px rgba(0,0,0,.42);backdrop-filter:blur(18px);z-index:2147483000}
+/* compact draggable call pill */
+#cl.minimized{position:fixed;inset:auto;width:min(224px,calc(100vw - 24px));height:54px;min-height:54px;left:12px;right:auto;top:calc(72px + env(safe-area-inset-top,0px));padding:5px 7px;border:1px solid rgba(255,255,255,.16);border-radius:17px;display:flex;flex-direction:row;justify-content:space-between;gap:5px;background:rgba(7,25,16,.97);box-shadow:0 9px 28px rgba(0,0,0,.38);backdrop-filter:blur(18px);z-index:2147483000;box-sizing:border-box}
 #cl.minimized .cl-mid,#cl.minimized .cl-bot{display:none}
-#cl.minimized .cl-top{height:100%;gap:8px}
+#cl.minimized .cl-top{height:100%;gap:5px;min-width:0}
 #cl.minimized .cl-top-state,#cl.minimized .cl-minimize{display:none}
 #cl.minimized .cl-mini-meta,#cl.minimized .cl-min-actions{display:flex}
-#cl.minimized .cl-restore{width:38px;height:38px;border-radius:12px}
+#cl.minimized .cl-mini-meta{gap:6px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+#cl.minimized .cl-mini-av{width:32px;height:32px}
+#cl.minimized .cl-mini-copy b{font-size:12px}
+#cl.minimized .cl-mini-copy small{font-size:10px}
+#cl.minimized .cl-min-actions{gap:4px}
+#cl.minimized .cl-end-mini{width:30px;height:30px}
+#cl.minimized .cl-end-mini svg{width:15px;height:15px}
+#cl.minimized .cl-restore{width:30px;height:30px;border-radius:10px}
+
 """
 if "#cl .cl-minimize" not in chat:
     css_anchor = "#cl .cl-top i{width:8px;height:8px;border-radius:50%;background:#22d36a;display:inline-block}"
@@ -414,8 +411,28 @@ if 'id="clMinimize"' not in chat:
     handlers = """
   $('clMinimize').onclick=clMinimize;
   $('clRestore').onclick=clRestore;
-  $('clMiniMeta').onclick=clRestore;
-  $('clEndMini').onclick=function(){if(CL)endCall(CL.st==='ring'&&CL.dir==='out'?'cancel':'done')};"""
+  $('clMiniMeta').onclick=function(){if(d.dataset.clDragged==='1'){d.dataset.clDragged='0';return}clRestore()};
+  $('clEndMini').onclick=function(){if(CL)endCall(CL.st==='ring'&&CL.dir==='out'?'cancel':'done')};
+  // Drag the compact call pill without triggering restore.
+  (function(){
+    var drag=null;
+    d.addEventListener('pointerdown',function(e){
+      if(!d.classList.contains('minimized')||!e.target.closest('.cl-mini-meta')||e.target.closest('button'))return;
+      var r=d.getBoundingClientRect();drag={id:e.pointerId,dx:e.clientX-r.left,dy:e.clientY-r.top,moved:false};
+      try{d.setPointerCapture(e.pointerId)}catch(_){}
+      e.preventDefault();
+    });
+    d.addEventListener('pointermove',function(e){
+      if(!drag||drag.id!==e.pointerId)return;
+      var dx=e.clientX-drag.dx,dy=e.clientY-drag.dy;
+      if(Math.abs(e.clientX-(d.getBoundingClientRect().left+drag.dx))>3||Math.abs(e.clientY-(d.getBoundingClientRect().top+drag.dy))>3)drag.moved=true;
+      if(!drag.moved)return;
+      var maxX=Math.max(0,window.innerWidth-d.offsetWidth),maxY=Math.max(0,window.innerHeight-d.offsetHeight);
+      d.style.left=Math.max(0,Math.min(maxX,dx))+'px';d.style.top=Math.max(0,Math.min(maxY,dy))+'px';d.style.right='auto';
+    });
+    function stop(e){if(!drag||drag.id!==e.pointerId)return;if(drag.moved)d.dataset.clDragged='1';try{d.releasePointerCapture(e.pointerId)}catch(_){}drag=null;}
+    d.addEventListener('pointerup',stop);d.addEventListener('pointercancel',stop);
+  })();"""
     chat = chat[:append_end] + handlers + chat[append_end:]
 
 if "$('clMiniNm').textContent" not in chat:
