@@ -7,6 +7,7 @@ Mengganti sumber dari internet (CDN) menjadi file lokal di dalam APK:
   1. Tailwind CDN (kompilasi CSS di HP tiap dibuka)  ->  www/tailwind.css hasil build (statis, minify)
   2. Lucide + PeerJS dari unpkg/jsdelivr             ->  www/vendor/*.js
   3. Google Fonts (7 keluarga)                        ->  www/fonts/*.woff2 + www/fonts.css
+  4. supabase-js (chat.html)                          ->  www/vendor/supabase.js  (chat bisa dibuka saat offline)
 
 Pemakaian:  python3 optimize-web.py project/www
 
@@ -26,6 +27,7 @@ INDEX = WWW / "index.html"
 TAILWIND = "3.4.17"
 LUCIDE = "0.469.0"
 PEERJS = "1.5.4"
+SUPABASE = "2.45.4"   # harus sama dengan versi di chat.html
 
 # (nama paket fontsource, family di CSS, bobot yang dipakai)
 FONTS = [
@@ -60,7 +62,7 @@ def sub_once(html, pattern, repl, label):
 def build_assets(tmp):
     """Unduh paket npm lalu hasilkan file lokal. Mengembalikan set langkah yang berhasil."""
     ok = set()
-    pkgs = ["tailwindcss@" + TAILWIND, "lucide@" + LUCIDE, "peerjs@" + PEERJS] + \
+    pkgs = ["tailwindcss@" + TAILWIND, "lucide@" + LUCIDE, "peerjs@" + PEERJS, "@supabase/supabase-js@" + SUPABASE] + \
            ["@fontsource/" + f[0] for f in FONTS]
     run(["npm", "init", "-y"], tmp)
     run(["npm", "install", "--no-audit", "--no-fund", "--silent"] + pkgs, tmp)
@@ -83,6 +85,14 @@ def build_assets(tmp):
         ok.add("tailwind")
     except Exception as e:  # noqa: BLE001
         warn("Tailwind gagal dibuild, CDN tetap dipakai: %s" % e)
+
+    # --- supabase-js untuk chat.html (supaya chat tetap terbuka tanpa internet) ---
+    try:
+        (WWW / "vendor").mkdir(exist_ok=True)
+        shutil.copy(nm / "@supabase" / "supabase-js" / "dist" / "umd" / "supabase.js", WWW / "vendor" / "supabase.js")
+        ok.add("supabase")
+    except Exception as e:  # noqa: BLE001
+        warn("supabase-js lokal gagal, CDN tetap dipakai: %s" % e)
 
     # --- Lucide + PeerJS ---
     try:
@@ -147,12 +157,23 @@ def patch_html(ok):
     print("Sisa referensi CDN di index.html: %s" % (left or "tidak ada"))
 
 
+def patch_chat(ok):
+    chat = WWW / "chat.html"
+    if "supabase" not in ok or not chat.exists():
+        return
+    html = chat.read_text(encoding="utf-8")
+    html = sub_once(html, r'<script src="https://cdn\.jsdelivr\.net/npm/@supabase/supabase-js@[^"]*"></script>',
+                    '<script src="./vendor/supabase.js"></script>', "supabase-js lokal (chat.html)")
+    chat.write_text(html, encoding="utf-8")
+
+
 def main():
     if not INDEX.exists():
         print("index.html tidak ada di %s" % WWW)
         sys.exit(1)
     if "--html-only" in sys.argv:  # untuk tes lokal tanpa npm
         patch_html({"tailwind", "lucide", "peerjs", "fonts"})
+        patch_chat({"supabase"})
         return
     with tempfile.TemporaryDirectory() as t:
         try:
@@ -161,6 +182,7 @@ def main():
             warn("npm gagal total, semua tetap pakai CDN: %s" % e)
             ok = set()
     patch_html(ok)
+    patch_chat(ok)
 
 
 if __name__ == "__main__":

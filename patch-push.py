@@ -82,6 +82,12 @@ public class LnFcmService extends FirebaseMessagingService {
         showSbChat(c, name, d.get("body") == null ? "" : d.get("body"), scid);
         if (scid.length() > 0) LnSbApi.call(c, "ack", scid, "");   // centang dua (terkirim) langsung, walau app tertutup
       }
+    } else if ("sbcall".equals(type)) {                         // telepon suara chat Supabase: dering layar penuh hanya kalau app tidak sedang dibuka
+      if (System.currentTimeMillis() - ts > RING_MS) return;
+      if (!LnPushPlugin.fg) showSbCall(c, name, d.get("cid") == null ? "" : d.get("cid"), d.get("id") == null ? "" : d.get("id"), ts);
+    } else if ("sbcancel".equals(type)) {                       // penelepon membatalkan / tidak dijawab
+      clearSbCall(c);
+      if (!LnPushPlugin.fg) showSbMissed(c, name, d.get("cid") == null ? "" : d.get("cid"));
     } else if ("answered".equals(type)) {                       // pasangan menjawab panggilanmu
       if (!LnPushPlugin.fg) showAnswered(c, name);
     }
@@ -241,6 +247,74 @@ public class LnFcmService extends FirebaseMessagingService {
     if (fgNow) nb.setTimeoutAfter(10000);   // app terbuka: banner hilang sendiri setelah 10 detik, tidak menumpuk
     Notification n = nb.build();
     try { nm.notify("chat-" + from, ID_CHAT, n); } catch (Throwable t) { }
+  }
+
+  // ---- Telepon suara chat Supabase: dering layar penuh + Jawab / Tolak ----
+  static PendingIntent sbCallOpen(Context c, int code, String cid, String id, String name, long ts, boolean ans) {
+    Intent i = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+    i.putExtra("ln_sbcall_cid", cid);
+    i.putExtra("ln_sbcall_id", id);
+    i.putExtra("ln_sbcall_name", name);
+    i.putExtra("ln_sbcall_ts", ts);
+    i.putExtra("ln_sbcall_ans", ans);
+    return PendingIntent.getActivity(c, code, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+  }
+
+  static void showSbCall(Context c, String name, String cid, String id, long ts) {
+    NotificationManager nm = nm(c);
+    Uri ring = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
+    long[] vib = new long[] { 0, 800, 600, 800, 600, 800, 600, 800 };
+    if (Build.VERSION.SDK_INT >= 26) {
+      NotificationChannel ch = new NotificationChannel(CH_CALL, "Panggilan LNMusic", NotificationManager.IMPORTANCE_HIGH);
+      AudioAttributes aa = new AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build();
+      ch.setSound(ring, aa);
+      ch.enableVibration(true); ch.setVibrationPattern(vib);
+      ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+      nm.createNotificationChannel(ch);
+    }
+    PendingIntent full = sbCallOpen(c, 31, cid, id, name, ts, false);
+    PendingIntent answer = sbCallOpen(c, 32, cid, id, name, ts, true);
+    Intent dec = new Intent(c, LnSbReplyReceiver.class).setAction("com.lnmusic.app.SB_CALL_DECLINE").putExtra("cid", cid).putExtra("id", id);
+    PendingIntent decline = PendingIntent.getBroadcast(c, 33, dec, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    NotificationCompat.Builder b = new NotificationCompat.Builder(c, CH_CALL)
+      .setSmallIcon(ic(c, "ln_stat_call"))
+      .setColor(GREEN).setColorized(false)
+      .setLargeIcon(avatar(name))
+      .setContentTitle(name)
+      .setContentText("Panggilan suara masuk")
+      .setCategory(NotificationCompat.CATEGORY_CALL)
+      .setPriority(NotificationCompat.PRIORITY_MAX)
+      .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+      .setOngoing(true).setAutoCancel(false)
+      .setTimeoutAfter(RING_MS)
+      .setSound(ring).setVibrate(vib)
+      .setFullScreenIntent(full, true)
+      .setContentIntent(full);
+    b.addAction(ic(c, "ln_ic_decline"), "Tolak", decline).addAction(ic(c, "ln_stat_call"), "Jawab", answer);
+    Notification n = b.build();
+    n.flags |= Notification.FLAG_INSISTENT;
+    try { nm.notify(ID_CALL, n); } catch (Throwable t) { }
+  }
+
+  static void clearSbCall(Context c) {
+    try { nm(c).cancel(ID_CALL); } catch (Throwable t) { }
+  }
+
+  static void showSbMissed(Context c, String name, String cid) {
+    NotificationManager nm = nm(c);
+    sbChannel(nm);
+    NotificationCompat.Builder nb = new NotificationCompat.Builder(c, CH_CHAT)
+      .setSmallIcon(ic(c, "ln_stat_call")).setColor(GREEN).setColorized(false)
+      .setLargeIcon(avatar(name))
+      .setContentTitle(name)
+      .setContentText("Panggilan suara tak terjawab")
+      .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+      .setPriority(NotificationCompat.PRIORITY_HIGH)
+      .setDefaults(NotificationCompat.DEFAULT_ALL)
+      .setAutoCancel(true)
+      .setContentIntent(sbOpen(c, cid));
+    try { nm.notify("sbmiss-" + cid, ID_CHAT + 3, nb.build()); } catch (Throwable t) { }
   }
 
   // ---- Chat Supabase: notifikasi ala aplikasi chat modern (percakapan bertumpuk + Balas + Tandai dibaca) ----
@@ -492,6 +566,18 @@ public class LnSbReplyReceiver extends BroadcastReceiver {
     final String cid = ci == null ? "" : ci;
     String act = intent.getAction();
     final PendingResult pr = goAsync();
+    if ("com.lnmusic.app.SB_CALL_DECLINE".equals(act)) {
+      String ci2 = intent.getStringExtra("id");
+      final String callId = ci2 == null ? "" : ci2;
+      LnFcmService.clearSbCall(context);
+      new Thread(new Runnable() {
+        @Override public void run() {
+          try { LnSbApi.call(context, "cdecline", cid, callId); } catch (Throwable t) { }
+          pr.finish();
+        }
+      }).start();
+      return;
+    }
     if ("com.lnmusic.app.SB_READ".equals(act)) {
       LnFcmService.sbClear(context, cid);
       new Thread(new Runnable() {
@@ -540,6 +626,7 @@ public class LnPushPlugin extends Plugin {
   static volatile boolean fg = false;
   static LnPushPlugin inst;
   static volatile String pendingChat = "";
+  static volatile JSObject pendingSbCall = null;
 
   static void emit(String ev, JSObject data) {
     try { if (inst != null) inst.notifyListeners(ev, data); } catch (Throwable t) { }
@@ -566,6 +653,20 @@ public class LnPushPlugin extends Plugin {
       pendingChat = ccid;
       JSObject co = new JSObject(); co.put("cid", ccid);
       emit("chatOpen", co);
+    }
+    String sbId = i.getStringExtra("ln_sbcall_id");
+    if (sbId != null && sbId.length() > 0) {
+      JSObject so = new JSObject();
+      so.put("id", sbId);
+      so.put("cid", i.getStringExtra("ln_sbcall_cid"));
+      so.put("name", i.getStringExtra("ln_sbcall_name"));
+      so.put("ts", i.getLongExtra("ln_sbcall_ts", 0L));
+      so.put("answer", i.getBooleanExtra("ln_sbcall_ans", false));
+      i.removeExtra("ln_sbcall_id"); i.removeExtra("ln_sbcall_cid"); i.removeExtra("ln_sbcall_name");
+      i.removeExtra("ln_sbcall_ts"); i.removeExtra("ln_sbcall_ans");
+      pendingSbCall = so;
+      LnFcmService.clearSbCall(getContext());
+      emit("sbCall", so);
     }
     if (i.getBooleanExtra("ln_answer", false)) {
       i.removeExtra("ln_answer");
@@ -599,6 +700,16 @@ public class LnPushPlugin extends Plugin {
         }
       });
     } catch (Throwable e) { call.reject("firebase belum aktif: " + e.getMessage()); }
+  }
+
+  // Panggilan suara yang menunggu dibaca JS (app baru dibuka lewat notifikasi dering)
+  @PluginMethod
+  public void getSbCall(PluginCall call) {
+    JSObject o = new JSObject();
+    JSObject p = pendingSbCall;
+    pendingSbCall = null;
+    if (p != null) o.put("call", p);
+    call.resolve(o);
   }
 
   // JS menitipkan konfigurasi Supabase + token FCM; native membuat kunci balas acak per perangkat (dikembalikan ke JS)
