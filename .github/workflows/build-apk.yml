@@ -12,6 +12,8 @@ on:
       - 'patch-push.py'
       - 'patch-edge.py'
       - 'patch-call.py'
+      - 'patch-splash.py'
+      - 'patch-notif.py'
       - 'optimize-web.py'
       - 'lnmusic-apk.zip'
       - 'lnmusic-main-final.zip'
@@ -79,6 +81,8 @@ jobs:
           if [ -n "$GOOGLE_SERVICES_JSON" ]; then printf '%s' "$GOOGLE_SERVICES_JSON" > google-services.json; else echo '::warning::Secret GOOGLE_SERVICES_JSON belum dibuat, notifikasi push tidak aktif di APK ini'; fi
           python3 android-overlay/apply-push.py
           python3 android-overlay/apply-call.py
+          python3 ../patch-notif.py .
+          python3 ../patch-splash.py .
           npx cap sync android
 
       - name: Build APK debug
