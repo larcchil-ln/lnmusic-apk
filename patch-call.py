@@ -274,8 +274,65 @@ for perm in ["FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MICROPHONE", "RECORD_AUDI
 if ".LnCallService" not in text:
     text = text.replace("</application>",
         '        <service android:name=".LnCallService" android:exported="false" android:foregroundServiceType="microphone" />\n    </application>', 1)
+# Picture-in-Picture: Back mengecilkan layar panggilan, panggilan tetap berjalan.
+# PiP ditangani Activity; LnCallService tetap menjadi pemilik lifecycle audio.
+activity = re.search(r"<activity\\b[^>]*MainActivity[^>]*>", text)
+if activity:
+    tag = activity.group(0)
+    if "android:supportsPictureInPicture" not in tag:
+        tag = tag[:-1] + ' android:supportsPictureInPicture="true">'
+    if "android:configChanges" not in tag:
+        tag = tag[:-1] + ' android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation">'
+    text = text[:activity.start()] + tag + text[activity.end():]
 manifest.write_text(text, encoding="utf-8")
-print("LNMusic telepon suara (LnCallService + LnCallPlugin) diterapkan.")
+
+# Tambahkan handler Back dan Home/gesture. Hanya aktif ketika LnCallService hidup.
+# Saat tidak menelepon, perilaku Back bawaan Capacitor tetap dipakai.
+main_activity = dst / "MainActivity.java"
+ma = main_activity.read_text(encoding="utf-8")
+if "lnEnterCallPip" not in ma:
+    methods = r'''
+  // Miniaturkan panggilan ke jendela Picture-in-Picture saat pengguna menekan Back
+  // atau meninggalkan aplikasi. Audio/WebRTC tidak disentuh oleh Activity ini.
+  private boolean lnCallIsActive() { return LnCallService.inst != null; }
+
+  private void lnEnterCallPip() {
+    if (!lnCallIsActive()) return;
+    if (android.os.Build.VERSION.SDK_INT >= 26) {
+      try {
+        android.app.PictureInPictureParams.Builder b =
+          new android.app.PictureInPictureParams.Builder()
+            .setAspectRatio(new android.util.Rational(9, 16));
+        if (android.os.Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(true);
+        enterPictureInPictureMode(b.build());
+      } catch (Throwable ignored) {
+        moveTaskToBack(true);
+      }
+    } else {
+      moveTaskToBack(true);
+    }
+  }
+
+  @Override
+  public void onBackPressed() {
+    if (lnCallIsActive()) { lnEnterCallPip(); return; }
+    super.onBackPressed();
+  }
+
+  @Override
+  public void onUserLeaveHint() {
+    super.onUserLeaveHint();
+    if (lnCallIsActive()) lnEnterCallPip();
+  }
+
+'''
+    pos = ma.rfind("}")
+    if pos < 0:
+        raise SystemExit("MainActivity.java tidak memiliki penutup class")
+    ma = ma[:pos] + methods + ma[pos:]
+    main_activity.write_text(ma, encoding="utf-8")
+
+print("LNMusic telepon suara + Picture-in-Picture (Back/Home) diterapkan.")
 '''
 
 if not overlay.is_dir():
