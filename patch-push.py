@@ -76,6 +76,8 @@ public class LnFcmService extends FirebaseMessagingService {
         LnPushPlugin.emit("chat", co);
       }
       showChat(c, name, from, d.get("body") == null ? "" : d.get("body"), fgNow);
+    } else if ("sbchat".equals(type)) {                         // pesan chat (Supabase): tampil hanya kalau app tidak sedang dibuka
+      if (!LnPushPlugin.fg) showSbChat(c, name, d.get("body") == null ? "" : d.get("body"), d.get("cid") == null ? "" : d.get("cid"));
     } else if ("answered".equals(type)) {                       // pasangan menjawab panggilanmu
       if (!LnPushPlugin.fg) showAnswered(c, name);
     }
@@ -237,6 +239,29 @@ public class LnFcmService extends FirebaseMessagingService {
     try { nm.notify("chat-" + from, ID_CHAT, n); } catch (Throwable t) { }
   }
 
+  static void showSbChat(Context c, String name, String body, String cid) {
+    NotificationManager nm = nm(c);
+    if (Build.VERSION.SDK_INT >= 26) {
+      nm.createNotificationChannel(new NotificationChannel(CH_CHAT, "Pesan LNMusic", NotificationManager.IMPORTANCE_HIGH));
+    }
+    Intent i = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+    i.putExtra("ln_chat_cid", cid);
+    PendingIntent pi = PendingIntent.getActivity(c, 100 + (cid.hashCode() & 0xffff), i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    NotificationCompat.Builder nb = new NotificationCompat.Builder(c, CH_CHAT)
+      .setSmallIcon(ic(c, "ln_stat_chat"))
+      .setColor(GREEN).setColorized(false)
+      .setLargeIcon(avatar(name))
+      .setContentTitle(name)
+      .setContentText(body)
+      .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
+      .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+      .setPriority(NotificationCompat.PRIORITY_HIGH)
+      .setDefaults(NotificationCompat.DEFAULT_ALL)
+      .setAutoCancel(true)
+      .setContentIntent(pi);
+    try { nm.notify("sbchat-" + cid, ID_CHAT, nb.build()); } catch (Throwable t) { }
+  }
+
   // Tombol "Balas" dengan kolom ketik langsung di notifikasi
   static NotificationCompat.Action replyAction(Context c, String from) {
     RemoteInput ri = new RemoteInput.Builder(LnReplyReceiver.KEY).setLabel("Balas pesan…").build();
@@ -366,6 +391,7 @@ import com.google.firebase.messaging.FirebaseMessaging;
 public class LnPushPlugin extends Plugin {
   static volatile boolean fg = false;
   static LnPushPlugin inst;
+  static volatile String pendingChat = "";
 
   static void emit(String ev, JSObject data) {
     try { if (inst != null) inst.notifyListeners(ev, data); } catch (Throwable t) { }
@@ -386,6 +412,13 @@ public class LnPushPlugin extends Plugin {
   // Tombol "Jawab" di notifikasi membuka app dengan extra ln_answer: hentikan dering.
   private void consume(Intent i) {
     if (i == null) return;
+    String ccid = i.getStringExtra("ln_chat_cid");
+    if (ccid != null && ccid.length() > 0) {
+      i.removeExtra("ln_chat_cid");
+      pendingChat = ccid;
+      JSObject co = new JSObject(); co.put("cid", ccid);
+      emit("chatOpen", co);
+    }
     if (i.getBooleanExtra("ln_answer", false)) {
       i.removeExtra("ln_answer");
       LnFcmService.answered = true;
@@ -394,6 +427,15 @@ public class LnPushPlugin extends Plugin {
       LnFcmService.clearCall(getContext());
       emit("callAnswered", new JSObject());
     }
+  }
+
+  // cid percakapan dari notifikasi yang diketuk (dibaca JS saat app baru terbuka / kembali ke depan)
+  @PluginMethod
+  public void getChatOpen(PluginCall call) {
+    JSObject o = new JSObject();
+    o.put("cid", pendingChat);
+    pendingChat = "";
+    call.resolve(o);
   }
 
   @PluginMethod
