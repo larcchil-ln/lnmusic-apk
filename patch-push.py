@@ -77,7 +77,11 @@ public class LnFcmService extends FirebaseMessagingService {
       }
       showChat(c, name, from, d.get("body") == null ? "" : d.get("body"), fgNow);
     } else if ("sbchat".equals(type)) {                         // pesan chat (Supabase): tampil hanya kalau app tidak sedang dibuka
-      if (!LnPushPlugin.fg) showSbChat(c, name, d.get("body") == null ? "" : d.get("body"), d.get("cid") == null ? "" : d.get("cid"));
+      if (!LnPushPlugin.fg) {
+        String scid = d.get("cid") == null ? "" : d.get("cid");
+        showSbChat(c, name, d.get("body") == null ? "" : d.get("body"), scid);
+        if (scid.length() > 0) LnSbApi.call(c, "ack", scid, "");   // centang dua (terkirim) langsung, walau app tertutup
+      }
     } else if ("answered".equals(type)) {                       // pasangan menjawab panggilanmu
       if (!LnPushPlugin.fg) showAnswered(c, name);
     }
@@ -239,27 +243,89 @@ public class LnFcmService extends FirebaseMessagingService {
     try { nm.notify("chat-" + from, ID_CHAT, n); } catch (Throwable t) { }
   }
 
-  static void showSbChat(Context c, String name, String body, String cid) {
-    NotificationManager nm = nm(c);
+  // ---- Chat Supabase: notifikasi ala aplikasi chat modern (percakapan bertumpuk + Balas + Tandai dibaca) ----
+  static String sbKey(String cid) { return "sb-" + cid; }
+
+  static void sbChannel(NotificationManager nm) {
     if (Build.VERSION.SDK_INT >= 26) {
       nm.createNotificationChannel(new NotificationChannel(CH_CHAT, "Pesan LNMusic", NotificationManager.IMPORTANCE_HIGH));
     }
+  }
+
+  static PendingIntent sbOpen(Context c, String cid) {
     Intent i = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
     i.putExtra("ln_chat_cid", cid);
-    PendingIntent pi = PendingIntent.getActivity(c, 100 + (cid.hashCode() & 0xffff), i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-    NotificationCompat.Builder nb = new NotificationCompat.Builder(c, CH_CHAT)
+    return PendingIntent.getActivity(c, 100 + (cid.hashCode() & 0xffff), i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+  }
+
+  static NotificationCompat.Action sbReplyAction(Context c, String cid) {
+    RemoteInput ri = new RemoteInput.Builder(LnSbReplyReceiver.KEY).setLabel("Balas pesan…").build();
+    Intent in = new Intent(c, LnSbReplyReceiver.class).setAction("com.lnmusic.app.SB_REPLY").putExtra("cid", cid);
+    int fl = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
+    PendingIntent pi = PendingIntent.getBroadcast(c, 20000 + (cid.hashCode() & 0xffff), in, fl);
+    return new NotificationCompat.Action.Builder(ic(c, "ln_ic_reply"), "Balas", pi)
+      .addRemoteInput(ri)
+      .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
+      .setShowsUserInterface(false)
+      .build();
+  }
+
+  static NotificationCompat.Action sbReadAction(Context c, String cid) {
+    Intent in = new Intent(c, LnSbReplyReceiver.class).setAction("com.lnmusic.app.SB_READ").putExtra("cid", cid);
+    PendingIntent pi = PendingIntent.getBroadcast(c, 40000 + (cid.hashCode() & 0xffff), in, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    return new NotificationCompat.Action.Builder(ic(c, "ln_stat_chat"), "Tandai dibaca", pi)
+      .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ)
+      .setShowsUserInterface(false)
+      .build();
+  }
+
+  static NotificationCompat.Builder sbBuilder(Context c, String name, String cid, NotificationCompat.MessagingStyle style) {
+    return new NotificationCompat.Builder(c, CH_CHAT)
       .setSmallIcon(ic(c, "ln_stat_chat"))
       .setColor(GREEN).setColorized(false)
       .setLargeIcon(avatar(name))
-      .setContentTitle(name)
-      .setContentText(body)
-      .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
+      .setStyle(style)
       .setCategory(NotificationCompat.CATEGORY_MESSAGE)
       .setPriority(NotificationCompat.PRIORITY_HIGH)
-      .setDefaults(NotificationCompat.DEFAULT_ALL)
       .setAutoCancel(true)
-      .setContentIntent(pi);
+      .setContentIntent(sbOpen(c, cid))
+      .addAction(sbReplyAction(c, cid))
+      .addAction(sbReadAction(c, cid));
+  }
+
+  static void showSbChat(Context c, String name, String body, String cid) {
+    NotificationManager nm = nm(c);
+    sbChannel(nm);
+    NotificationCompat.Builder nb = sbBuilder(c, name, cid, convo(sbKey(cid), name, body, false))
+      .setContentTitle(name).setContentText(body)
+      .setDefaults(NotificationCompat.DEFAULT_ALL);
     try { nm.notify("sbchat-" + cid, ID_CHAT, nb.build()); } catch (Throwable t) { }
+  }
+
+  // Setelah membalas dari notifikasi: balasanmu ikut tampil di percakapan (spinner di tombol Balas berhenti)
+  static void sbReplyDone(Context c, String cid, String text, boolean ok) {
+    NotificationManager nm = nm(c);
+    sbChannel(nm);
+    String name = NAMES.get(sbKey(cid));
+    NotificationCompat.Builder nb;
+    if (ok) {
+      nb = sbBuilder(c, name, cid, convo(sbKey(cid), null, text == null ? "" : text, true))
+        .setOnlyAlertOnce(true).setTimeoutAfter(60000);
+    } else {
+      nb = new NotificationCompat.Builder(c, CH_CHAT)
+        .setSmallIcon(ic(c, "ln_stat_chat")).setColor(GREEN).setColorized(false)
+        .setLargeIcon(avatar(name))
+        .setContentTitle("Gagal terkirim")
+        .setContentText("Ketuk untuk membuka chat dan coba lagi")
+        .setOnlyAlertOnce(true).setAutoCancel(true).setTimeoutAfter(30000)
+        .setContentIntent(sbOpen(c, cid));
+    }
+    try { nm.notify("sbchat-" + cid, ID_CHAT, nb.build()); } catch (Throwable t) { }
+  }
+
+  static synchronized void sbClear(Context c, String cid) {
+    THREAD.remove(sbKey(cid));
+    try { nm(c).cancel("sbchat-" + cid, ID_CHAT); } catch (Throwable t) { }
   }
 
   // Tombol "Balas" dengan kolom ketik langsung di notifikasi
@@ -370,6 +436,88 @@ public class LnReplyReceiver extends BroadcastReceiver {
 }
 '''
 
+SB_API = r'''package com.lnmusic.app;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import org.json.JSONObject;
+
+/** Memanggil Edge Function chat-reply di Supabase: reply / ack / read. Dipakai saat app tertutup. */
+public class LnSbApi {
+  static boolean call(Context c, String action, String cid, String text) {
+    try {
+      SharedPreferences sp = c.getSharedPreferences("ln_sb", Context.MODE_PRIVATE);
+      String url = sp.getString("url", ""), key = sp.getString("key", ""), tok = sp.getString("tok", ""), rk = sp.getString("rk", "");
+      if (url == null || url.length() == 0 || key == null || key.length() == 0) return false;
+      if (tok == null || tok.length() == 0 || rk == null || rk.length() == 0) return false;
+      JSONObject o = new JSONObject();
+      o.put("action", action); o.put("token", tok); o.put("key", rk); o.put("cid", cid);
+      if (text != null) o.put("text", text);
+      HttpURLConnection h = (HttpURLConnection) new URL(url + "/functions/v1/chat-reply").openConnection();
+      h.setRequestMethod("POST");
+      h.setConnectTimeout(10000); h.setReadTimeout(15000);
+      h.setRequestProperty("Content-Type", "application/json");
+      h.setRequestProperty("apikey", key);
+      h.setRequestProperty("Authorization", "Bearer " + key);
+      h.setDoOutput(true);
+      OutputStream os = h.getOutputStream();
+      os.write(o.toString().getBytes("UTF-8"));
+      os.close();
+      int code = h.getResponseCode();
+      h.disconnect();
+      return code == 200;
+    } catch (Throwable t) { return false; }
+  }
+}
+'''
+
+SB_REPLY_RECEIVER = r'''package com.lnmusic.app;
+
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.os.Bundle;
+import androidx.core.app.RemoteInput;
+
+/** Tombol di notifikasi chat Supabase: Balas (ketik langsung) dan Tandai dibaca. */
+public class LnSbReplyReceiver extends BroadcastReceiver {
+  static final String KEY = "ln_sb_reply";
+
+  @Override
+  public void onReceive(final Context context, Intent intent) {
+    String ci = intent.getStringExtra("cid");
+    final String cid = ci == null ? "" : ci;
+    String act = intent.getAction();
+    final PendingResult pr = goAsync();
+    if ("com.lnmusic.app.SB_READ".equals(act)) {
+      LnFcmService.sbClear(context, cid);
+      new Thread(new Runnable() {
+        @Override public void run() {
+          try { LnSbApi.call(context, "read", cid, ""); } catch (Throwable t) { }
+          pr.finish();
+        }
+      }).start();
+      return;
+    }
+    Bundle r = RemoteInput.getResultsFromIntent(intent);
+    CharSequence cs = r == null ? null : r.getCharSequence(KEY);
+    final String text = cs == null ? "" : cs.toString().trim();
+    if (text.length() == 0) { LnFcmService.sbReplyDone(context, cid, null, false); pr.finish(); return; }
+    new Thread(new Runnable() {
+      @Override public void run() {
+        boolean ok = false;
+        try { ok = LnSbApi.call(context, "reply", cid, text); } catch (Throwable t) { ok = false; }
+        LnFcmService.sbReplyDone(context, cid, text, ok);
+        pr.finish();
+      }
+    }).start();
+  }
+}
+'''
+
 PLUGIN = r'''package com.lnmusic.app;
 
 import android.app.NotificationManager;
@@ -453,6 +601,23 @@ public class LnPushPlugin extends Plugin {
     } catch (Throwable e) { call.reject("firebase belum aktif: " + e.getMessage()); }
   }
 
+  // JS menitipkan konfigurasi Supabase + token FCM; native membuat kunci balas acak per perangkat (dikembalikan ke JS)
+  @PluginMethod
+  public void setSb(PluginCall call) {
+    android.content.SharedPreferences sp = getContext().getSharedPreferences("ln_sb", Context.MODE_PRIVATE);
+    String rk = sp.getString("rk", "");
+    if (rk == null || rk.length() < 32) {
+      byte[] b = new byte[24];
+      new java.security.SecureRandom().nextBytes(b);
+      rk = android.util.Base64.encodeToString(b, android.util.Base64.URL_SAFE | android.util.Base64.NO_WRAP | android.util.Base64.NO_PADDING);
+    }
+    String u = call.getString("url", ""), k = call.getString("key", ""), t = call.getString("token", "");
+    sp.edit().putString("url", u == null ? "" : u).putString("key", k == null ? "" : k).putString("tok", t == null ? "" : t).putString("rk", rk).apply();
+    JSObject o = new JSObject();
+    o.put("rk", rk);
+    call.resolve(o);
+  }
+
   // JS menitipkan token database ke native supaya balasan dari notifikasi bisa dikirim saat app tertutup
   @PluginMethod
   public void setAuth(PluginCall call) {
@@ -526,7 +691,7 @@ import shutil
 base = pathlib.Path("android/app/src/main")
 dst = base / "java/com/lnmusic/app"
 dst.mkdir(parents=True, exist_ok=True)
-for name in ["LnFcmService.java", "LnPushPlugin.java", "LnCallReceiver.java", "LnReplyReceiver.java", "MainActivity.java"]:
+for name in ["LnFcmService.java", "LnPushPlugin.java", "LnCallReceiver.java", "LnReplyReceiver.java", "LnSbReplyReceiver.java", "LnSbApi.java", "MainActivity.java"]:
     shutil.copy("android-overlay/" + name, dst / name)
 
 # ---- Ikon notifikasi (vektor, monokrom) ----
@@ -548,6 +713,8 @@ if ".LnFcmService" not in text:
            '        </service>\n'
            '        <receiver android:name=".LnCallReceiver" android:exported="false" />\n')
     text = text.replace("</application>", svc + "    </application>", 1)
+if ".LnSbReplyReceiver" not in text:
+    text = text.replace("</application>", '        <receiver android:name=".LnSbReplyReceiver" android:exported="false" />\n    </application>', 1)
 if ".LnReplyReceiver" not in text:
     text = text.replace("</application>", '        <receiver android:name=".LnReplyReceiver" android:exported="false" />\n    </application>', 1)
 m = re.search(r"<activity\b[^>]*MainActivity[^>]*>", text)
@@ -876,6 +1043,8 @@ else:
 (overlay / "LnFcmService.java").write_text(FCM_SERVICE, encoding="utf-8")
 (overlay / "LnCallReceiver.java").write_text(RECEIVER, encoding="utf-8")
 (overlay / "LnReplyReceiver.java").write_text(REPLY_RECEIVER, encoding="utf-8")
+(overlay / "LnSbReplyReceiver.java").write_text(SB_REPLY_RECEIVER, encoding="utf-8")
+(overlay / "LnSbApi.java").write_text(SB_API, encoding="utf-8")
 (overlay / "LnPushPlugin.java").write_text(PLUGIN, encoding="utf-8")
 (overlay / "apply-push.py").write_text(APPLY_PUSH, encoding="utf-8")
 
