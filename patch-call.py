@@ -336,8 +336,9 @@ if "lnEnterCallPip" not in ma:
       // Tombol Back saat panggilan: kecilkan overlay call di chat.html,
       // bukan memindahkan seluruh aplikasi ke PiP. Home/gesture tetap memakai PiP.
       try {
-        if (wv != null) {
-          wv.evaluateJavascript("window.dispatchEvent(new Event('ln-call-minimize'))", null);
+        if (getBridge() != null && getBridge().getWebView() != null) {
+          getBridge().getWebView().evaluateJavascript(
+            "window.dispatchEvent(new Event('ln-call-minimize'))", null);
           return;
         }
       } catch (Throwable ignored) { }
