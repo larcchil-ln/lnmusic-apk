@@ -257,6 +257,7 @@ public class LnCallPlugin extends Plugin {
 '''
 
 APPLY = r'''import pathlib
+import re
 import shutil
 
 base = pathlib.Path("android/app/src/main")
