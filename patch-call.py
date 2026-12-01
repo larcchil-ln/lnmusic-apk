@@ -257,6 +257,7 @@ public class LnCallPlugin extends Plugin {
 '''
 
 APPLY = r'''import pathlib
+import re
 import shutil
 
 base = pathlib.Path("android/app/src/main")
@@ -273,9 +274,22 @@ for perm in ["FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MICROPHONE", "RECORD_AUDI
         text = text.replace("<application", '<uses-permission android:name="' + full + '" />\n    <application', 1)
 if ".LnCallService" not in text:
     text = text.replace("</application>",
-        '        <service android:name=".LnCallService" android:exported="false" android:foregroundServiceType="microphone" />\n    </application>', 1)
+        '        <service android:name=".LnCallService" android:exported="false" android:foregroundServiceType="microphone" />\\n    </application>', 1)
+
+# Izinkan Activity masuk mode Picture-in-Picture ketika panggilan diminimalkan.
+m = re.search(r"<activity\\b[^>]*MainActivity[^>]*>", text)
+if m:
+    tag = m.group(0)
+    if "android:supportsPictureInPicture" not in tag:
+        tag = tag[:-1] + ' android:supportsPictureInPicture="true">'
+    if "android:configChanges" not in tag:
+        tag = tag[:-1] + ' android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation">'
+    text = text[:m.start()] + tag + text[m.end():]
+else:
+    raise SystemExit("MainActivity tidak ditemukan di AndroidManifest; PiP dibatalkan.")
+
 manifest.write_text(text, encoding="utf-8")
-print("LNMusic telepon suara (LnCallService + LnCallPlugin) diterapkan.")
+print("LNMusic telepon suara + Picture-in-Picture diterapkan.")
 '''
 
 if not overlay.is_dir():
@@ -294,4 +308,44 @@ if "LnCallPlugin" not in ma:
         raise SystemExit("MainActivity berubah (registerPlugin(LnPushPlugin) tidak ada), patch-call dibatalkan. Jalankan setelah patch-push.py.")
     ma = ma.replace(anchor, anchor + "    registerPlugin(LnCallPlugin.class);\n", 1)
     ma_path.write_text(ma, encoding="utf-8")
+
+# Saat panggilan aktif, Back mengecilkan Activity menjadi jendela PiP.
+# Service panggilan tidak dihentikan sehingga WebRTC/audio tetap berjalan.
+if "lnEnterCallPip" not in ma:
+    pip_methods = r'''
+  private boolean lnCallIsActive() { return LnCallService.inst != null; }
+
+  private void lnEnterCallPip() {
+    if (!lnCallIsActive()) return;
+    if (android.os.Build.VERSION.SDK_INT >= 26) {
+      try {
+        android.app.PictureInPictureParams.Builder b =
+          new android.app.PictureInPictureParams.Builder()
+            .setAspectRatio(new android.util.Rational(9, 16));
+        if (android.os.Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(true);
+        enterPictureInPictureMode(b.build());
+      } catch (Throwable ignored) { moveTaskToBack(true); }
+    } else {
+      moveTaskToBack(true);
+    }
+  }
+
+  @Override
+  public void onBackPressed() {
+    if (lnCallIsActive()) { lnEnterCallPip(); return; }
+    super.onBackPressed();
+  }
+
+  @Override
+  public void onUserLeaveHint() {
+    super.onUserLeaveHint();
+    if (lnCallIsActive()) lnEnterCallPip();
+  }
+
+'''
+    pos = ma.rfind("}")
+    if pos < 0:
+        raise SystemExit("MainActivity tidak memiliki penutup class")
+    ma = ma[:pos] + pip_methods + ma[pos:]
+ma_path.write_text(ma, encoding="utf-8")
 print("patch-call: file Java + apply-call.py siap.")
