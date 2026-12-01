@@ -1,0 +1,297 @@
+#!/usr/bin/env python3
+"""LNMusic APK: telepon suara chat (Supabase) dimaksimalkan di Android.
+Menambah:
+  - LnCallService : foreground service tipe microphone -> panggilan TETAP HIDUP saat layar mati / app di latar,
+                    mode audio telepon (MODE_IN_COMMUNICATION), audio focus, wake lock CPU, sensor jarak
+                    (layar mati saat HP ditempel ke telinga), notifikasi "Panggilan berlangsung" + timer + tombol Akhiri.
+  - LnCallPlugin  : plugin Capacitor "LnCall" (start / stop / setSpeaker, event 'hangup') dipakai chat.html.
+Dijalankan dari build-apk.yml SETELAH patch-push.py dan patch-edge.py:  python3 patch-call.py project
+Menulis file Java + apply-call.py ke android-overlay/ (apply-call.py dijalankan setelah apply-push.py).
+"""
+import pathlib
+import sys
+
+root = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "project")
+overlay = root / "android-overlay"
+
+SERVICE = r'''package com.lnmusic.app;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.media.AudioAttributes;
+import android.media.AudioDeviceInfo;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
+import android.os.Build;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.PowerManager;
+import androidx.core.app.NotificationCompat;
+import com.getcapacitor.JSObject;
+import java.util.List;
+
+/** Menjaga telepon suara tetap hidup (mikrofon + audio) walau layar mati atau app di latar belakang. */
+public class LnCallService extends Service {
+  static final String CH = "lnmusic_incall_v1";
+  static final int ID = 7010;
+  static final String ACT_HANG = "com.lnmusic.app.CALL_HANGUP";
+  static volatile LnCallService inst = null;
+
+  private AudioManager am;
+  private PowerManager.WakeLock cpu, prox;
+  private AudioFocusRequest focusReq;
+  private boolean spk = false, started = false;
+  private final Handler h = new Handler(Looper.getMainLooper());
+
+  @Override public IBinder onBind(Intent i) { return null; }
+
+  @Override
+  public int onStartCommand(Intent i, int flags, int startId) {
+    String act = i == null ? null : i.getAction();
+    if (ACT_HANG.equals(act)) {
+      // tombol "Akhiri" di notifikasi: minta halaman chat mengakhiri panggilan; kalau halaman sudah mati, tutup layanan sendiri
+      LnCallPlugin.emit("hangup", new JSObject());
+      h.postDelayed(new Runnable() { public void run() { shutdown(); } }, 2500);
+      return START_NOT_STICKY;
+    }
+    if (started) return START_NOT_STICKY;
+    String name = i == null ? null : i.getStringExtra("name");
+    if (name == null || name.length() == 0) name = "Panggilan";
+    if (!begin(name)) { stopSelf(); }
+    return START_NOT_STICKY;
+  }
+
+  private boolean begin(String name) {
+    Context c = getApplicationContext();
+    try {
+      NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+      if (Build.VERSION.SDK_INT >= 26 && nm != null && nm.getNotificationChannel(CH) == null) {
+        NotificationChannel ch = new NotificationChannel(CH, "Panggilan berlangsung", NotificationManager.IMPORTANCE_LOW);
+        ch.setSound(null, null);
+        ch.setShowBadge(false);
+        nm.createNotificationChannel(ch);
+      }
+      int icon = c.getResources().getIdentifier("ln_stat_call", "drawable", c.getPackageName());
+      if (icon == 0) icon = android.R.drawable.sym_action_call;
+      int decl = c.getResources().getIdentifier("ln_ic_decline", "drawable", c.getPackageName());
+      int imm = Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0;
+      Intent open = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+      PendingIntent pOpen = PendingIntent.getActivity(c, 7011, open, imm | PendingIntent.FLAG_UPDATE_CURRENT);
+      Intent hang = new Intent(c, LnCallService.class).setAction(ACT_HANG);
+      PendingIntent pHang = PendingIntent.getService(c, 7012, hang, imm | PendingIntent.FLAG_UPDATE_CURRENT);
+      NotificationCompat.Builder nb = new NotificationCompat.Builder(c, CH)
+        .setSmallIcon(icon).setContentTitle(name).setContentText("Panggilan suara berlangsung")
+        .setOngoing(true).setOnlyAlertOnce(true).setCategory(NotificationCompat.CATEGORY_CALL)
+        .setUsesChronometer(true).setWhen(System.currentTimeMillis())
+        .setPriority(NotificationCompat.PRIORITY_LOW).setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+        .setContentIntent(pOpen).addAction(decl, "Akhiri", pHang);
+      Notification n = nb.build();
+      if (Build.VERSION.SDK_INT >= 30) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+      else startForeground(ID, n);
+    } catch (Throwable t) {
+      return false;
+    }
+    started = true;
+    inst = this;
+    am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+    try {
+      PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+      cpu = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "lnmusic:call");
+      cpu.setReferenceCounted(false);
+      cpu.acquire(4L * 60 * 60 * 1000);
+    } catch (Throwable t) { }
+    try {
+      requestFocus();
+      am.setMode(AudioManager.MODE_IN_COMMUNICATION);
+    } catch (Throwable t) { }
+    setSpeaker(false);   // default: speaker telinga, seperti telepon biasa
+    return true;
+  }
+
+  @SuppressWarnings("deprecation")
+  private void requestFocus() {
+    if (Build.VERSION.SDK_INT >= 26) {
+      AudioAttributes aa = new AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build();
+      focusReq = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+        .setAudioAttributes(aa)
+        .setOnAudioFocusChangeListener(new AudioManager.OnAudioFocusChangeListener() { public void onAudioFocusChange(int f) { } })
+        .build();
+      am.requestAudioFocus(focusReq);
+    } else {
+      am.requestAudioFocus(null, AudioManager.STREAM_VOICE_CALL, AudioManager.AUDIOFOCUS_GAIN);
+    }
+  }
+
+  /** on=true: speaker keras. on=false: headset (kabel / Bluetooth bila tersedia) atau speaker telinga. */
+  @SuppressWarnings("deprecation")
+  void setSpeaker(boolean on) {
+    spk = on;
+    try {
+      if (am != null) {
+        if (Build.VERSION.SDK_INT >= 31) {
+          List<AudioDeviceInfo> ds = am.getAvailableCommunicationDevices();
+          AudioDeviceInfo pick = null;
+          if (on) {
+            for (AudioDeviceInfo d : ds) if (d.getType() == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) { pick = d; break; }
+          } else {
+            int[] pref = { AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_WIRED_HEADSET,
+                           AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_USB_HEADSET,
+                           AudioDeviceInfo.TYPE_BUILTIN_EARPIECE };
+            for (int ty : pref) {
+              for (AudioDeviceInfo d : ds) if (d.getType() == ty) { pick = d; break; }
+              if (pick != null) break;
+            }
+          }
+          if (pick != null) am.setCommunicationDevice(pick);
+        } else {
+          am.setSpeakerphoneOn(on);
+        }
+      }
+    } catch (Throwable t) { }
+    updateProx();
+  }
+
+  /** Layar mati otomatis saat HP ditempel ke telinga (hanya kalau bukan mode speaker). */
+  private void updateProx() {
+    try {
+      PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+      if (!spk && started && pm.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) {
+        if (prox == null) {
+          prox = pm.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "lnmusic:prox");
+          prox.setReferenceCounted(false);
+        }
+        if (!prox.isHeld()) prox.acquire();
+      } else if (prox != null && prox.isHeld()) {
+        prox.release();
+      }
+    } catch (Throwable t) { }
+  }
+
+  @SuppressWarnings("deprecation")
+  private void cleanup() {
+    if (!started) return;
+    started = false;
+    inst = null;
+    try { if (prox != null && prox.isHeld()) prox.release(); } catch (Throwable t) { }
+    try { if (cpu != null && cpu.isHeld()) cpu.release(); } catch (Throwable t) { }
+    try {
+      if (am != null) {
+        if (Build.VERSION.SDK_INT >= 31) am.clearCommunicationDevice(); else am.setSpeakerphoneOn(false);
+        am.setMode(AudioManager.MODE_NORMAL);
+        if (Build.VERSION.SDK_INT >= 26) { if (focusReq != null) am.abandonAudioFocusRequest(focusReq); }
+        else am.abandonAudioFocus(null);
+      }
+    } catch (Throwable t) { }
+  }
+
+  @SuppressWarnings("deprecation")
+  private void shutdown() {
+    cleanup();
+    try { stopForeground(true); } catch (Throwable t) { }
+    stopSelf();
+  }
+
+  @Override public void onTaskRemoved(Intent rootIntent) { shutdown(); super.onTaskRemoved(rootIntent); }
+  @Override public void onDestroy() { cleanup(); super.onDestroy(); }
+}
+'''
+
+PLUGIN = r'''package com.lnmusic.app;
+
+import android.content.Context;
+import android.content.Intent;
+import androidx.core.content.ContextCompat;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+
+/** Jembatan chat.html -> LnCallService.  JS: Capacitor.registerPlugin('LnCall').start / stop / setSpeaker / addListener('hangup'). */
+@CapacitorPlugin(name = "LnCall")
+public class LnCallPlugin extends Plugin {
+  static volatile LnCallPlugin inst;
+
+  @Override public void load() { inst = this; }
+
+  static void emit(String ev, JSObject d) {
+    LnCallPlugin p = inst;
+    if (p != null) p.notifyListeners(ev, d == null ? new JSObject() : d);
+  }
+
+  @PluginMethod
+  public void start(PluginCall call) {
+    try {
+      Context c = getContext();
+      String name = call.getString("name", "Panggilan");
+      ContextCompat.startForegroundService(c, new Intent(c, LnCallService.class).putExtra("name", name));
+      call.resolve();
+    } catch (Throwable t) {
+      call.reject("start gagal");
+    }
+  }
+
+  @PluginMethod
+  public void stop(PluginCall call) {
+    try { getContext().stopService(new Intent(getContext(), LnCallService.class)); } catch (Throwable t) { }
+    call.resolve();
+  }
+
+  @PluginMethod
+  public void setSpeaker(PluginCall call) {
+    Boolean on = call.getBoolean("on", false);
+    LnCallService s = LnCallService.inst;
+    if (s != null) s.setSpeaker(on != null && on);
+    call.resolve();
+  }
+}
+'''
+
+APPLY = r'''import pathlib
+import shutil
+
+base = pathlib.Path("android/app/src/main")
+dst = base / "java/com/lnmusic/app"
+dst.mkdir(parents=True, exist_ok=True)
+for name in ["LnCallService.java", "LnCallPlugin.java"]:
+    shutil.copy("android-overlay/" + name, dst / name)
+
+manifest = base / "AndroidManifest.xml"
+text = manifest.read_text(encoding="utf-8")
+for perm in ["FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MICROPHONE", "RECORD_AUDIO", "MODIFY_AUDIO_SETTINGS", "WAKE_LOCK"]:
+    full = "android.permission." + perm
+    if full not in text:
+        text = text.replace("<application", '<uses-permission android:name="' + full + '" />\n    <application', 1)
+if ".LnCallService" not in text:
+    text = text.replace("</application>",
+        '        <service android:name=".LnCallService" android:exported="false" android:foregroundServiceType="microphone" />\n    </application>', 1)
+manifest.write_text(text, encoding="utf-8")
+print("LNMusic telepon suara (LnCallService + LnCallPlugin) diterapkan.")
+'''
+
+if not overlay.is_dir():
+    raise SystemExit("android-overlay tidak ditemukan di " + str(root))
+
+(overlay / "LnCallService.java").write_text(SERVICE, encoding="utf-8")
+(overlay / "LnCallPlugin.java").write_text(PLUGIN, encoding="utf-8")
+(overlay / "apply-call.py").write_text(APPLY, encoding="utf-8")
+
+# daftarkan plugin di MainActivity (overlay) tepat setelah LnPushPlugin
+ma_path = overlay / "MainActivity.java"
+ma = ma_path.read_text(encoding="utf-8")
+if "LnCallPlugin" not in ma:
+    anchor = "    registerPlugin(LnPushPlugin.class);\n"
+    if anchor not in ma:
+        raise SystemExit("MainActivity berubah (registerPlugin(LnPushPlugin) tidak ada), patch-call dibatalkan. Jalankan setelah patch-push.py.")
+    ma = ma.replace(anchor, anchor + "    registerPlugin(LnCallPlugin.class);\n", 1)
+    ma_path.write_text(ma, encoding="utf-8")
+print("patch-call: file Java + apply-call.py siap.")
