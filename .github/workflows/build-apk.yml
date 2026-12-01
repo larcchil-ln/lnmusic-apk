@@ -10,6 +10,8 @@ on:
     paths:
       - 'patch-android.py'
       - 'patch-push.py'
+      - 'patch-edge.py'
+      - 'patch-call.py'
       - 'optimize-web.py'
       - 'lnmusic-apk.zip'
       - 'lnmusic-main-final.zip'
@@ -61,6 +63,7 @@ jobs:
           python3 patch-android.py project
           python3 patch-push.py project
           python3 patch-edge.py project
+          python3 patch-call.py project
           python3 optimize-web.py project/www
           python3 - <<'PY'
           import json, pathlib
@@ -75,6 +78,7 @@ jobs:
           python3 android-overlay/apply.py
           if [ -n "$GOOGLE_SERVICES_JSON" ]; then printf '%s' "$GOOGLE_SERVICES_JSON" > google-services.json; else echo '::warning::Secret GOOGLE_SERVICES_JSON belum dibuat, notifikasi push tidak aktif di APK ini'; fi
           python3 android-overlay/apply-push.py
+          python3 android-overlay/apply-call.py
           npx cap sync android
 
       - name: Build APK debug
