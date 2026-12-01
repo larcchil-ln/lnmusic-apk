@@ -368,145 +368,15 @@ if "lnEnterCallPip" not in ma:
     ma = ma[:pos] + pip_methods + ma[pos:]
 ma_path.write_text(ma, encoding="utf-8")
 
-# Patch UI panggilan di www/chat.html juga. Build APK memakai lnmusic-main-final.zip
-# (snapshot), jadi perubahan pada repo web saja tidak otomatis ikut ke APK.
+# UI minimize panggilan (tombol kecilkan, bubble mengambang yang bisa digeser, tombol Back)
+# kini ada langsung di chat.html + ln-redesign.js (lnmusic-main-final.zip).
+# Dulu UI ini disuntikkan ke www/chat.html lewat patch di sini, tapi CSS-nya tidak lengkap sehingga
+# layar panggilan penuh jadi rusak (avatar raksasa). Jadi di sini TIDAK ada lagi patch ke chat.html.
 chat_path = root / "www" / "chat.html"
-if not chat_path.exists():
-    raise SystemExit("www/chat.html tidak ditemukan; patch minimize panggilan dibatalkan.")
-chat = chat_path.read_text(encoding="utf-8")
-
-mini_css = r"""
-/* compact draggable call pill */
-#cl.minimized{position:fixed;inset:auto;width:min(224px,calc(100vw - 24px));height:54px;min-height:54px;left:12px;right:auto;top:calc(72px + env(safe-area-inset-top,0px));padding:5px 7px;border:1px solid rgba(255,255,255,.16);border-radius:17px;display:flex;flex-direction:row;justify-content:space-between;gap:5px;background:rgba(7,25,16,.97);box-shadow:0 9px 28px rgba(0,0,0,.38);backdrop-filter:blur(18px);z-index:2147483000;box-sizing:border-box}
-#cl.minimized .cl-mid,#cl.minimized .cl-bot{display:none}
-#cl.minimized .cl-top{height:100%;gap:5px;min-width:0}
-#cl.minimized .cl-top-state,#cl.minimized .cl-minimize{display:none}
-#cl.minimized .cl-mini-meta,#cl.minimized .cl-min-actions{display:flex}
-#cl.minimized .cl-mini-meta{gap:6px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
-#cl.minimized .cl-mini-av{width:32px;height:32px}
-#cl.minimized .cl-mini-copy b{font-size:12px}
-#cl.minimized .cl-mini-copy small{font-size:10px}
-#cl.minimized .cl-min-actions{gap:4px}
-#cl.minimized .cl-end-mini{width:30px;height:30px}
-#cl.minimized .cl-end-mini svg{width:15px;height:15px}
-#cl.minimized .cl-restore{width:30px;height:30px;border-radius:10px}
-
-"""
-if True:  # override CSS lama dari snapshot ZIP
-    css_anchor = "#cl .cl-top i{width:8px;height:8px;border-radius:50%;background:#22d36a;display:inline-block}"
-    if css_anchor not in chat:
-        raise SystemExit("CSS anchor layar panggilan tidak ditemukan pada www/chat.html")
-    chat = chat.replace(css_anchor, css_anchor + "\n" + mini_css, 1)
-
-if 'id="clMinimize"' not in chat:
-    old_markup = """d.innerHTML='<div class="cl-top"><i></i><span id="clSt"></span></div><div class="cl-mid"><div class="cl-av" id="clAv"></div><div class="cl-nm" id="clNm"></div><div class="cl-sub" id="clSub"></div><div class="cl-q" id="clQ"></div></div><div class="cl-bot" id="clBot"></div><audio id="clAud" autoplay playsinline></audio>';"""
-    new_markup = """d.innerHTML='<div class="cl-top"><div class="cl-top-state"><i></i><span id="clSt"></span></div><button type="button" class="cl-minimize" id="clMinimize" aria-label="Minimalkan panggilan" title="Minimalkan"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button><div class="cl-mini-meta" id="clMiniMeta"><div class="cl-mini-av" id="clMiniAv"></div><div class="cl-mini-copy"><b id="clMiniNm"></b><small id="clMiniSub"></small></div></div><div class="cl-min-actions"><button type="button" class="cl-end-mini" id="clEndMini" aria-label="Akhiri panggilan"><svg viewBox="0 0 24 24"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg></button><button type="button" class="cl-restore" id="clRestore" aria-label="Kembali ke panggilan" title="Kembali ke panggilan"><svg viewBox="0 0 24 24"><path d="M8 16 16 8M8 8h8v8"/></svg></button></div></div><div class="cl-mid"><div class="cl-av" id="clAv"></div><div class="cl-nm" id="clNm"></div><div class="cl-sub" id="clSub"></div><div class="cl-q" id="clQ"></div></div><div class="cl-bot" id="clBot"></div><audio id="clAud" autoplay playsinline></audio>';"""
-    if old_markup not in chat:
-        raise SystemExit("Markup anchor clBuild tidak ditemukan pada www/chat.html")
-    chat = chat.replace(old_markup, new_markup, 1)
-    clbuild_pos = chat.index("function clBuild(){")
-    append_anchor = "  document.body.appendChild(d);"
-    append_pos = chat.index(append_anchor, clbuild_pos)
-    append_end = append_pos + len(append_anchor)
-    handlers = """
-  $('clMinimize').onclick=clMinimize;
-  $('clRestore').onclick=clRestore;
-  $('clMiniMeta').onclick=function(){if(d.dataset.clDragged==='1'){d.dataset.clDragged='0';return}clRestore()};
-  $('clEndMini').onclick=function(){if(CL)endCall(CL.st==='ring'&&CL.dir==='out'?'cancel':'done')};
-  // Touch-safe drag handler is installed by the Android WebView compatibility block.
-"""
-    chat = chat[:append_end] + handlers + chat[append_end:]
-
-
-# Final Android WebView geometry override: append at the end of the style
-# so any older snapshot rules cannot override these dimensions/position.
-android_css = r"""
-/* Restore the full-screen call layout even if legacy APK snapshot CSS leaks in. */
-#cl:not(.minimized){position:fixed!important;inset:0!important;z-index:2147482000!important;width:auto!important;height:auto!important;min-height:0!important;max-width:none!important;margin:0!important;padding:calc(54px + env(safe-area-inset-top,0px)) 24px calc(46px + env(safe-area-inset-bottom,0px))!important;display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:space-between!important;overflow:hidden!important;box-sizing:border-box!important;color:#fff!important;background:radial-gradient(120% 70% at 50% 0%,#0f3a27 0%,#08170f 55%,#030806 100%)!important;border:0!important;border-radius:0!important;box-shadow:none!important}
-#cl:not(.minimized) .cl-top{width:100%!important;flex:none!important;display:flex!important;align-items:center!important;justify-content:space-between!important;background:transparent!important}
-#cl:not(.minimized) .cl-mid{width:100%!important;flex:1 1 auto!important;min-height:0!important;display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;gap:14px!important;text-align:center!important;background:transparent!important;background-image:none!important}
-#cl:not(.minimized) .cl-av{position:relative!important;display:grid!important;place-items:center!important;flex:none!important;width:132px!important;height:132px!important;min-width:132px!important;min-height:132px!important;max-width:132px!important;max-height:132px!important;border-radius:50%!important;overflow:hidden!important;background:linear-gradient(135deg,#22d36a,#0e9f6e)!important;box-shadow:0 0 0 0 rgba(34,211,106,.5)!important}
-#cl:not(.minimized) .cl-av img{position:static!important;display:block!important;width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;min-width:0!important;min-height:0!important;object-fit:cover!important;border:0!important;border-radius:0!important;transform:none!important}
-#cl:not(.minimized) .cl-nm{flex:none!important;max-width:80vw!important;color:#fff!important;font:800 28px/1.15 system-ui,sans-serif!important;text-align:center!important}
-#cl:not(.minimized) .cl-sub{flex:none!important;color:rgba(255,255,255,.65)!important;text-align:center!important}
-#cl:not(.minimized) .cl-bot{width:100%!important;flex:none!important;display:flex!important;align-items:flex-end!important;justify-content:center!important;gap:26px!important;background:transparent!important}
-#cl.minimized{position:fixed!important;inset:auto;left:10px;top:calc(68px + env(safe-area-inset-top,0px));right:auto;bottom:auto;width:210px;max-width:calc(100vw - 20px);height:52px;min-height:52px;padding:5px 7px;display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:5px;box-sizing:border-box;border:1px solid rgba(255,255,255,.16);border-radius:16px;background:rgba(7,25,16,.98);box-shadow:0 8px 24px rgba(0,0,0,.4);z-index:2147483000}
-#cl.minimized .cl-mid,#cl.minimized .cl-bot{display:none!important}
-#cl.minimized .cl-top{height:100%;width:100%;display:flex;align-items:center;gap:5px;min-width:0}
-#cl.minimized .cl-top-state,#cl.minimized .cl-minimize{display:none!important}
-#cl.minimized .cl-mini-meta,#cl.minimized .cl-min-actions{display:flex;align-items:center}
-#cl.minimized .cl-mini-meta{gap:6px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;min-width:0}
-#cl.minimized .cl-mini-av{width:30px;height:30px}
-#cl.minimized .cl-mini-copy{min-width:0;max-width:86px}
-#cl.minimized .cl-mini-copy b{font-size:11px;max-width:86px}
-#cl.minimized .cl-mini-copy small{font-size:9px}
-#cl.minimized .cl-min-actions{gap:4px;flex:none}
-#cl.minimized .cl-end-mini{width:28px;height:28px}
-#cl.minimized .cl-end-mini svg{width:14px;height:14px}
-#cl.minimized .cl-restore{width:28px;height:28px;border-radius:9px}
-"""
-if "Android WebView final geometry override" not in chat:
-    if "</style>" not in chat:
-        raise SystemExit("Penutup style tidak ditemukan pada www/chat.html")
-    chat = chat.replace("</style>", android_css + "\n/* Android WebView final geometry override */\n</style>", 1)
-
-# Always patch the APK's bundled chat snapshot, even when the ZIP already
-# contains the old markup and therefore skips the first-time handler installer.
-if "Android WebView: native touch events" not in chat:
-    start = chat.find("  // Drag the compact call pill")
-    if start >= 0:
-        end_marker = "  })();"
-        end = chat.find(end_marker, start)
-        if end < 0:
-            raise SystemExit("Blok drag lama tidak lengkap di www/chat.html")
-        end += len(end_marker)
-        chat = chat[:start] + "  // Android WebView: native touch events, without pointer capture.\n  (function(){\n    var meta=$('clMiniMeta'),drag=null;\n    function place(x,y){\n      var maxX=Math.max(0,window.innerWidth-d.offsetWidth),maxY=Math.max(0,window.innerHeight-d.offsetHeight);\n      d.style.left=Math.max(0,Math.min(maxX,x))+'px';\n      d.style.top=Math.max(0,Math.min(maxY,y))+'px';\n      d.style.right='auto';d.style.bottom='auto';\n    }\n    meta.style.touchAction='none';\n    meta.onclick=function(e){e.preventDefault();e.stopPropagation()};\n    meta.addEventListener('touchstart',function(e){\n      if(!d.classList.contains('minimized')||!e.touches||!e.touches.length)return;\n      var t=e.touches[0],r=d.getBoundingClientRect();\n      drag={x:t.clientX,y:t.clientY,left:r.left,top:r.top,moved:false};\n    },{passive:true});\n    meta.addEventListener('touchmove',function(e){\n      if(!drag||!e.touches||!e.touches.length)return;\n      var t=e.touches[0],dx=t.clientX-drag.x,dy=t.clientY-drag.y;\n      if(!drag.moved&&Math.hypot(dx,dy)<6)return;\n      drag.moved=true;e.preventDefault();place(drag.left+dx,drag.top+dy);\n    },{passive:false});\n    meta.addEventListener('touchend',function(){\n      if(!drag)return;var moved=drag.moved;drag=null;\n      if(moved)d.dataset.clDragged='1';else clRestore();\n    });\n    meta.addEventListener('touchcancel',function(){drag=null});\n    meta.addEventListener('mousedown',function(e){\n      if(!d.classList.contains('minimized'))return;\n      var r=d.getBoundingClientRect();drag={x:e.clientX,y:e.clientY,left:r.left,top:r.top,moved:false};e.preventDefault();\n    });\n    window.addEventListener('mousemove',function(e){\n      if(!drag||!('buttons' in e)||!e.buttons)return;\n      var dx=e.clientX-drag.x,dy=e.clientY-drag.y;\n      if(!drag.moved&&Math.hypot(dx,dy)<4)return;\n      drag.moved=true;place(drag.left+dx,drag.top+dy);\n    });\n    window.addEventListener('mouseup',function(){\n      if(!drag)return;var moved=drag.moved;drag=null;\n      if(moved)d.dataset.clDragged='1';else clRestore();\n    });\n  })();" + chat[end:]
-    else:
-        append_anchor = "  document.body.appendChild(d);"
-        if append_anchor not in chat:
-            raise SystemExit("Titik pemasangan drag tidak ditemukan di www/chat.html")
-        drag_handlers = "  // Android WebView: native touch events, without pointer capture.\n  (function(){\n    var meta=$('clMiniMeta'),drag=null;\n    function place(x,y){\n      var maxX=Math.max(0,window.innerWidth-d.offsetWidth),maxY=Math.max(0,window.innerHeight-d.offsetHeight);\n      d.style.left=Math.max(0,Math.min(maxX,x))+'px';\n      d.style.top=Math.max(0,Math.min(maxY,y))+'px';\n      d.style.right='auto';d.style.bottom='auto';\n    }\n    meta.style.touchAction='none';\n    meta.onclick=function(e){e.preventDefault();e.stopPropagation()};\n    meta.addEventListener('touchstart',function(e){\n      if(!d.classList.contains('minimized')||!e.touches||!e.touches.length)return;\n      var t=e.touches[0],r=d.getBoundingClientRect();\n      drag={x:t.clientX,y:t.clientY,left:r.left,top:r.top,moved:false};\n    },{passive:true});\n    meta.addEventListener('touchmove',function(e){\n      if(!drag||!e.touches||!e.touches.length)return;\n      var t=e.touches[0],dx=t.clientX-drag.x,dy=t.clientY-drag.y;\n      if(!drag.moved&&Math.hypot(dx,dy)<6)return;\n      drag.moved=true;e.preventDefault();place(drag.left+dx,drag.top+dy);\n    },{passive:false});\n    meta.addEventListener('touchend',function(){\n      if(!drag)return;var moved=drag.moved;drag=null;\n      if(moved)d.dataset.clDragged='1';else clRestore();\n    });\n    meta.addEventListener('touchcancel',function(){drag=null});\n    meta.addEventListener('mousedown',function(e){\n      if(!d.classList.contains('minimized'))return;\n      var r=d.getBoundingClientRect();drag={x:e.clientX,y:e.clientY,left:r.left,top:r.top,moved:false};e.preventDefault();\n    });\n    window.addEventListener('mousemove',function(e){\n      if(!drag||!('buttons' in e)||!e.buttons)return;\n      var dx=e.clientX-drag.x,dy=e.clientY-drag.y;\n      if(!drag.moved&&Math.hypot(dx,dy)<4)return;\n      drag.moved=true;place(drag.left+dx,drag.top+dy);\n    });\n    window.addEventListener('mouseup',function(){\n      if(!drag)return;var moved=drag.moved;drag=null;\n      if(moved)d.dataset.clDragged='1';else clRestore();\n    });\n  })();"
-        chat = chat.replace(append_anchor, append_anchor + "\n" + drag_handlers, 1)
-    chat = chat.replace("$('clMiniMeta').onclick=function(){if(d.dataset.clDragged==='1'){d.dataset.clDragged='0';return}clRestore()};",
-                        "$('clMiniMeta').onclick=function(e){e.preventDefault();e.stopPropagation()};", 1)
-
-if "$('clMiniNm').textContent" not in chat:
-    paint_anchor = "  $('clSub').textContent=c.st==='live'?fmtD((Date.now()-c.t0)/1000):'';"
-    if paint_anchor not in chat:
-        raise SystemExit("clPaint timer anchor tidak ditemukan pada www/chat.html")
-    paint_extra = """
-  $('clMiniNm').textContent=c.peer.name;
-  $('clMiniSub').textContent=c.st==='live'?fmtD((Date.now()-c.t0)/1000):$('clSt').textContent;
-  var mav=$('clMiniAv');mav.innerHTML='';setAv(mav,c.peer.name,c.peer.av);
-  d.classList.toggle('minimized',!!c.minimized);"""
-    chat = chat.replace(paint_anchor, paint_anchor + paint_extra, 1)
-
-old_show = "function clShow(v){clBuild();$('cl').hidden=!v;if(v)tell({open:true});else tellOpen()}"
-new_show = "function clShow(v){clBuild();$('cl').hidden=!v;if(v){$('cl').classList.remove('minimized');if(CL)CL.minimized=false;tell({open:true})}else tellOpen()}"
-if old_show in chat:
-    chat = chat.replace(old_show, new_show, 1)
-if "function clMinimize()" not in chat:
-    show_anchor = new_show if new_show in chat else old_show
-    if show_anchor not in chat:
-        raise SystemExit("clShow anchor tidak ditemukan pada www/chat.html")
-    helpers = """
-function clMinimize(){if(!CL)return;clBuild();CL.minimized=true;$('cl').classList.add('minimized')}
-function clRestore(){if(!CL)return;CL.minimized=false;$('cl').classList.remove('minimized')}
-window.lnCallBack=function(){if(!CL)return false;clMinimize();return true};
-"""
-    chat = chat.replace(show_anchor, show_anchor + helpers, 1)
-elif "window.lnCallBack" not in chat:
-    restore_anchor = "function clRestore(){if(!CL)return;CL.minimized=false;$('cl').classList.remove('minimized')}"
-    if restore_anchor not in chat:
-        raise SystemExit("clRestore anchor tidak ditemukan untuk Back handler")
-    chat = chat.replace(restore_anchor, restore_anchor + "\nwindow.lnCallBack=function(){if(!CL)return false;clMinimize();return true};", 1)
-
-old_tick = "function clTick(){if(CL&&CL.st==='live')$('clSub').textContent=fmtD((Date.now()-CL.t0)/1000)}"
-new_tick = "function clTick(){if(CL&&CL.st==='live'){var t=fmtD((Date.now()-CL.t0)/1000);$('clSub').textContent=t;$('clMiniSub').textContent=t}}"
-if old_tick in chat:
-    chat = chat.replace(old_tick, new_tick, 1)
-
-chat_path.write_text(chat, encoding="utf-8")
-print("patch-call: mini-call UI dipasang langsung ke www/chat.html dan Android Back diarahkan ke iframe.")
+if chat_path.exists() and "window.lnCallBack" in chat_path.read_text(encoding="utf-8"):
+    print("patch-call: UI minimize panggilan sudah ada di chat.html; tidak ada patch tambahan.")
+else:
+    print("PERINGATAN patch-call: www/chat.html belum memuat window.lnCallBack (UI minimize terbaru). "
+          "Pakai lnmusic-main-final.zip yang terbaru, kalau tidak tombol Back tidak mengecilkan panggilan.")
 
 print("patch-call: file Java + apply-call.py siap.")
