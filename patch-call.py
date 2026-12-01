@@ -274,10 +274,10 @@ for perm in ["FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MICROPHONE", "RECORD_AUDI
         text = text.replace("<application", '<uses-permission android:name="' + full + '" />\n    <application', 1)
 if ".LnCallService" not in text:
     text = text.replace("</application>",
-        '        <service android:name=".LnCallService" android:exported="false" android:foregroundServiceType="microphone" />\\n    </application>', 1)
+        '        <service android:name=".LnCallService" android:exported="false" android:foregroundServiceType="microphone" />\n    </application>', 1)
 
 # Izinkan Activity masuk mode Picture-in-Picture ketika panggilan diminimalkan.
-m = re.search(r"<activity\\b[^>]*MainActivity[^>]*>", text)
+m = re.search(r"<activity\b[^>]*MainActivity[^>]*>", text)
 if m:
     tag = m.group(0)
     if "android:supportsPictureInPicture" not in tag:
