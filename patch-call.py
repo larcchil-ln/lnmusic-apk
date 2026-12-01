@@ -439,7 +439,7 @@ if 'id="clMinimize"' not in chat:
 # Final Android WebView geometry override: append at the end of the style
 # so any older snapshot rules cannot override these dimensions/position.
 android_css = r"""
-#cl.minimized{position:fixed!important;inset:auto!important;left:10px;top:calc(68px + env(safe-area-inset-top,0px));right:auto;bottom:auto;width:210px;max-width:calc(100vw - 20px);height:52px;min-height:52px;padding:5px 7px;display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:5px;box-sizing:border-box;border:1px solid rgba(255,255,255,.16);border-radius:16px;background:rgba(7,25,16,.98);box-shadow:0 8px 24px rgba(0,0,0,.4);z-index:2147483000}
+#cl.minimized{position:fixed!important;inset:auto;left:10px;top:calc(68px + env(safe-area-inset-top,0px));right:auto;bottom:auto;width:210px;max-width:calc(100vw - 20px);height:52px;min-height:52px;padding:5px 7px;display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:5px;box-sizing:border-box;border:1px solid rgba(255,255,255,.16);border-radius:16px;background:rgba(7,25,16,.98);box-shadow:0 8px 24px rgba(0,0,0,.4);z-index:2147483000}
 #cl.minimized .cl-mid,#cl.minimized .cl-bot{display:none!important}
 #cl.minimized .cl-top{height:100%;width:100%;display:flex;align-items:center;gap:5px;min-width:0}
 #cl.minimized .cl-top-state,#cl.minimized .cl-minimize{display:none!important}
