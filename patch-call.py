@@ -330,21 +330,28 @@ if "lnEnterCallPip" not in ma:
     }
   }
 
+  private void lnDefaultBack() { super.onBackPressed(); }
+
   @Override
   public void onBackPressed() {
-    if (lnCallIsActive()) {
-      // Tombol Back saat panggilan: kecilkan overlay call di chat.html,
-      // bukan memindahkan seluruh aplikasi ke PiP. Home/gesture tetap memakai PiP.
-      try {
-        if (getBridge() != null && getBridge().getWebView() != null) {
-          getBridge().getWebView().evaluateJavascript(
-            "window.dispatchEvent(new Event('ln-call-minimize'))", null);
-          return;
-        }
-      } catch (Throwable ignored) { }
-      lnEnterCallPip();
-      return;
-    }
+    // Layar panggilan berada di iframe #ln-chat-frame, bukan dokumen utama.
+    // Minta iframe mengecilkan panggilan; bila tidak ada panggilan, teruskan Back normal.
+    try {
+      if (getBridge() != null && getBridge().getWebView() != null) {
+        getBridge().getWebView().evaluateJavascript(
+          "(function(){var f=document.getElementById('ln-chat-frame');var w=f&&f.contentWindow;return !!(w&&typeof w.lnCallBack==='function'&&w.lnCallBack());})()",
+          new android.webkit.ValueCallback<String>() {
+            @Override public void onReceiveValue(String value) {
+              if (!"true".equals(value)) {
+                runOnUiThread(new Runnable() {
+                  @Override public void run() { lnDefaultBack(); }
+                });
+              }
+            }
+          });
+        return;
+      }
+    } catch (Throwable ignored) { }
     super.onBackPressed();
   }
 
@@ -360,4 +367,94 @@ if "lnEnterCallPip" not in ma:
         raise SystemExit("MainActivity tidak memiliki penutup class")
     ma = ma[:pos] + pip_methods + ma[pos:]
 ma_path.write_text(ma, encoding="utf-8")
+
+# Patch UI panggilan di www/chat.html juga. Build APK memakai lnmusic-main-final.zip
+# (snapshot), jadi perubahan pada repo web saja tidak otomatis ikut ke APK.
+chat_path = root / "www" / "chat.html"
+if not chat_path.exists():
+    raise SystemExit("www/chat.html tidak ditemukan; patch minimize panggilan dibatalkan.")
+chat = chat_path.read_text(encoding="utf-8")
+
+mini_css = r"""
+#cl .cl-top{justify-content:space-between;width:100%}
+#cl .cl-minimize,#cl .cl-restore{width:42px;height:42px;border:1px solid rgba(255,255,255,.18);border-radius:14px;background:rgba(255,255,255,.09);color:#fff;display:grid;place-items:center;flex:none}
+#cl .cl-minimize svg,#cl .cl-restore svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#cl .cl-mini-meta{display:none;align-items:center;gap:10px;min-width:0;flex:1}
+#cl .cl-mini-av{width:42px;height:42px;border-radius:50%;overflow:hidden;flex:none;background:#16452d;display:grid;place-items:center}
+#cl .cl-mini-av img{width:100%;height:100%;object-fit:cover}
+#cl .cl-mini-copy{display:flex;flex-direction:column;gap:2px;min-width:0}
+#cl .cl-mini-copy b{font:700 13px system-ui,sans-serif;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#cl .cl-mini-copy small{font:500 11px system-ui,sans-serif;color:rgba(255,255,255,.68)}
+#cl .cl-min-actions{display:none;align-items:center;gap:7px}
+#cl .cl-end-mini{width:40px;height:40px;border:0;border-radius:50%;background:#ef4444;color:#fff;display:grid;place-items:center}
+#cl .cl-end-mini svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;transform:rotate(135deg)}
+#cl.minimized{inset:auto 12px auto 12px;top:calc(10px + env(safe-area-inset-top,0px));height:68px;min-height:68px;padding:8px 10px;border:1px solid rgba(255,255,255,.13);border-radius:18px;display:flex;flex-direction:row;justify-content:space-between;gap:8px;background:rgba(7,25,16,.97);box-shadow:0 12px 38px rgba(0,0,0,.42);backdrop-filter:blur(18px);z-index:2147483000}
+#cl.minimized .cl-mid,#cl.minimized .cl-bot{display:none}
+#cl.minimized .cl-top{height:100%;gap:8px}
+#cl.minimized .cl-top-state,#cl.minimized .cl-minimize{display:none}
+#cl.minimized .cl-mini-meta,#cl.minimized .cl-min-actions{display:flex}
+#cl.minimized .cl-restore{width:38px;height:38px;border-radius:12px}
+"""
+if "#cl .cl-minimize" not in chat:
+    css_anchor = "#cl .cl-top i{width:8px;height:8px;border-radius:50%;background:#22d36a;display:inline-block}"
+    if css_anchor not in chat:
+        raise SystemExit("CSS anchor layar panggilan tidak ditemukan pada www/chat.html")
+    chat = chat.replace(css_anchor, css_anchor + "\n" + mini_css, 1)
+
+if 'id="clMinimize"' not in chat:
+    old_markup = """d.innerHTML='<div class="cl-top"><i></i><span id="clSt"></span></div><div class="cl-mid"><div class="cl-av" id="clAv"></div><div class="cl-nm" id="clNm"></div><div class="cl-sub" id="clSub"></div><div class="cl-q" id="clQ"></div></div><div class="cl-bot" id="clBot"></div><audio id="clAud" autoplay playsinline></audio>';"""
+    new_markup = """d.innerHTML='<div class="cl-top"><div class="cl-top-state"><i></i><span id="clSt"></span></div><button type="button" class="cl-minimize" id="clMinimize" aria-label="Minimalkan panggilan" title="Minimalkan"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button><div class="cl-mini-meta" id="clMiniMeta"><div class="cl-mini-av" id="clMiniAv"></div><div class="cl-mini-copy"><b id="clMiniNm"></b><small id="clMiniSub"></small></div></div><div class="cl-min-actions"><button type="button" class="cl-end-mini" id="clEndMini" aria-label="Akhiri panggilan"><svg viewBox="0 0 24 24"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg></button><button type="button" class="cl-restore" id="clRestore" aria-label="Kembali ke panggilan" title="Kembali ke panggilan"><svg viewBox="0 0 24 24"><path d="M8 16 16 8M8 8h8v8"/></svg></button></div></div><div class="cl-mid"><div class="cl-av" id="clAv"></div><div class="cl-nm" id="clNm"></div><div class="cl-sub" id="clSub"></div><div class="cl-q" id="clQ"></div></div><div class="cl-bot" id="clBot"></div><audio id="clAud" autoplay playsinline></audio>';"""
+    if old_markup not in chat:
+        raise SystemExit("Markup anchor clBuild tidak ditemukan pada www/chat.html")
+    chat = chat.replace(old_markup, new_markup, 1)
+    clbuild_pos = chat.index("function clBuild(){")
+    append_anchor = "  document.body.appendChild(d);"
+    append_pos = chat.index(append_anchor, clbuild_pos)
+    append_end = append_pos + len(append_anchor)
+    handlers = """
+  $('clMinimize').onclick=clMinimize;
+  $('clRestore').onclick=clRestore;
+  $('clMiniMeta').onclick=clRestore;
+  $('clEndMini').onclick=function(){if(CL)endCall(CL.st==='ring'&&CL.dir==='out'?'cancel':'done')};"""
+    chat = chat[:append_end] + handlers + chat[append_end:]
+
+if "$('clMiniNm').textContent" not in chat:
+    paint_anchor = "  $('clSub').textContent=c.st==='live'?fmtD((Date.now()-c.t0)/1000):'';"
+    if paint_anchor not in chat:
+        raise SystemExit("clPaint timer anchor tidak ditemukan pada www/chat.html")
+    paint_extra = """
+  $('clMiniNm').textContent=c.peer.name;
+  $('clMiniSub').textContent=c.st==='live'?fmtD((Date.now()-c.t0)/1000):$('clSt').textContent;
+  var mav=$('clMiniAv');mav.innerHTML='';setAv(mav,c.peer.name,c.peer.av);
+  d.classList.toggle('minimized',!!c.minimized);"""
+    chat = chat.replace(paint_anchor, paint_anchor + paint_extra, 1)
+
+old_show = "function clShow(v){clBuild();$('cl').hidden=!v;if(v)tell({open:true});else tellOpen()}"
+new_show = "function clShow(v){clBuild();$('cl').hidden=!v;if(v){$('cl').classList.remove('minimized');if(CL)CL.minimized=false;tell({open:true})}else tellOpen()}"
+if old_show in chat:
+    chat = chat.replace(old_show, new_show, 1)
+if "function clMinimize()" not in chat:
+    show_anchor = new_show if new_show in chat else old_show
+    if show_anchor not in chat:
+        raise SystemExit("clShow anchor tidak ditemukan pada www/chat.html")
+    helpers = """
+function clMinimize(){if(!CL)return;clBuild();CL.minimized=true;$('cl').classList.add('minimized')}
+function clRestore(){if(!CL)return;CL.minimized=false;$('cl').classList.remove('minimized')}
+window.lnCallBack=function(){if(!CL)return false;clMinimize();return true};
+"""
+    chat = chat.replace(show_anchor, show_anchor + helpers, 1)
+elif "window.lnCallBack" not in chat:
+    restore_anchor = "function clRestore(){if(!CL)return;CL.minimized=false;$('cl').classList.remove('minimized')}"
+    if restore_anchor not in chat:
+        raise SystemExit("clRestore anchor tidak ditemukan untuk Back handler")
+    chat = chat.replace(restore_anchor, restore_anchor + "\nwindow.lnCallBack=function(){if(!CL)return false;clMinimize();return true};", 1)
+
+old_tick = "function clTick(){if(CL&&CL.st==='live')$('clSub').textContent=fmtD((Date.now()-CL.t0)/1000)}"
+new_tick = "function clTick(){if(CL&&CL.st==='live'){var t=fmtD((Date.now()-CL.t0)/1000);$('clSub').textContent=t;$('clMiniSub').textContent=t}}"
+if old_tick in chat:
+    chat = chat.replace(old_tick, new_tick, 1)
+
+chat_path.write_text(chat, encoding="utf-8")
+print("patch-call: mini-call UI dipasang langsung ke www/chat.html dan Android Back diarahkan ke iframe.")
+
 print("patch-call: file Java + apply-call.py siap.")
