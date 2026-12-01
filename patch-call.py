@@ -436,6 +436,29 @@ if 'id="clMinimize"' not in chat:
     chat = chat[:append_end] + handlers + chat[append_end:]
 
 
+# Final Android WebView geometry override: append at the end of the style
+# so any older snapshot rules cannot override these dimensions/position.
+android_css = r"""
+#cl.minimized{position:fixed!important;inset:auto!important;left:10px;top:calc(68px + env(safe-area-inset-top,0px));right:auto;bottom:auto;width:210px;max-width:calc(100vw - 20px);height:52px;min-height:52px;padding:5px 7px;display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:5px;box-sizing:border-box;border:1px solid rgba(255,255,255,.16);border-radius:16px;background:rgba(7,25,16,.98);box-shadow:0 8px 24px rgba(0,0,0,.4);z-index:2147483000}
+#cl.minimized .cl-mid,#cl.minimized .cl-bot{display:none!important}
+#cl.minimized .cl-top{height:100%;width:100%;display:flex;align-items:center;gap:5px;min-width:0}
+#cl.minimized .cl-top-state,#cl.minimized .cl-minimize{display:none!important}
+#cl.minimized .cl-mini-meta,#cl.minimized .cl-min-actions{display:flex;align-items:center}
+#cl.minimized .cl-mini-meta{gap:6px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;min-width:0}
+#cl.minimized .cl-mini-av{width:30px;height:30px}
+#cl.minimized .cl-mini-copy{min-width:0;max-width:86px}
+#cl.minimized .cl-mini-copy b{font-size:11px;max-width:86px}
+#cl.minimized .cl-mini-copy small{font-size:9px}
+#cl.minimized .cl-min-actions{gap:4px;flex:none}
+#cl.minimized .cl-end-mini{width:28px;height:28px}
+#cl.minimized .cl-end-mini svg{width:14px;height:14px}
+#cl.minimized .cl-restore{width:28px;height:28px;border-radius:9px}
+"""
+if "Android WebView final geometry override" not in chat:
+    if "</style>" not in chat:
+        raise SystemExit("Penutup style tidak ditemukan pada www/chat.html")
+    chat = chat.replace("</style>", android_css + "\n/* Android WebView final geometry override */\n</style>", 1)
+
 # Always patch the APK's bundled chat snapshot, even when the ZIP already
 # contains the old markup and therefore skips the first-time handler installer.
 if "Android WebView: native touch events" not in chat:
