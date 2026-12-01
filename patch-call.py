@@ -392,7 +392,7 @@ mini_css = r"""
 #cl.minimized .cl-restore{width:30px;height:30px;border-radius:10px}
 
 """
-if "#cl .cl-minimize" not in chat:
+if True:  # override CSS lama dari snapshot ZIP
     css_anchor = "#cl .cl-top i{width:8px;height:8px;border-radius:50%;background:#22d36a;display:inline-block}"
     if css_anchor not in chat:
         raise SystemExit("CSS anchor layar panggilan tidak ditemukan pada www/chat.html")
@@ -434,6 +434,27 @@ if 'id="clMinimize"' not in chat:
     d.addEventListener('pointerup',stop);d.addEventListener('pointercancel',stop);
   })();"""
     chat = chat[:append_end] + handlers + chat[append_end:]
+
+
+# Always patch the APK's bundled chat snapshot, even when the ZIP already
+# contains the old markup and therefore skips the first-time handler installer.
+if "Android WebView: native touch events" not in chat:
+    start = chat.find("  // Drag the compact call pill")
+    if start >= 0:
+        end_marker = "  })();"
+        end = chat.find(end_marker, start)
+        if end < 0:
+            raise SystemExit("Blok drag lama tidak lengkap di www/chat.html")
+        end += len(end_marker)
+        chat = chat[:start] + "  // Android WebView: native touch events, without pointer capture.\n  (function(){\n    var meta=$('clMiniMeta'),drag=null;\n    function place(x,y){\n      var maxX=Math.max(0,window.innerWidth-d.offsetWidth),maxY=Math.max(0,window.innerHeight-d.offsetHeight);\n      d.style.left=Math.max(0,Math.min(maxX,x))+'px';\n      d.style.top=Math.max(0,Math.min(maxY,y))+'px';\n      d.style.right='auto';d.style.bottom='auto';\n    }\n    meta.style.touchAction='none';\n    meta.onclick=function(e){e.preventDefault();e.stopPropagation()};\n    meta.addEventListener('touchstart',function(e){\n      if(!d.classList.contains('minimized')||!e.touches||!e.touches.length)return;\n      var t=e.touches[0],r=d.getBoundingClientRect();\n      drag={x:t.clientX,y:t.clientY,left:r.left,top:r.top,moved:false};\n    },{passive:true});\n    meta.addEventListener('touchmove',function(e){\n      if(!drag||!e.touches||!e.touches.length)return;\n      var t=e.touches[0],dx=t.clientX-drag.x,dy=t.clientY-drag.y;\n      if(!drag.moved&&Math.hypot(dx,dy)<6)return;\n      drag.moved=true;e.preventDefault();place(drag.left+dx,drag.top+dy);\n    },{passive:false});\n    meta.addEventListener('touchend',function(){\n      if(!drag)return;var moved=drag.moved;drag=null;\n      if(moved)d.dataset.clDragged='1';else clRestore();\n    });\n    meta.addEventListener('touchcancel',function(){drag=null});\n    meta.addEventListener('mousedown',function(e){\n      if(!d.classList.contains('minimized'))return;\n      var r=d.getBoundingClientRect();drag={x:e.clientX,y:e.clientY,left:r.left,top:r.top,moved:false};e.preventDefault();\n    });\n    window.addEventListener('mousemove',function(e){\n      if(!drag||!('buttons' in e)||!e.buttons)return;\n      var dx=e.clientX-drag.x,dy=e.clientY-drag.y;\n      if(!drag.moved&&Math.hypot(dx,dy)<4)return;\n      drag.moved=true;place(drag.left+dx,drag.top+dy);\n    });\n    window.addEventListener('mouseup',function(){\n      if(!drag)return;var moved=drag.moved;drag=null;\n      if(moved)d.dataset.clDragged='1';else clRestore();\n    });\n  })();" + chat[end:]
+    else:
+        append_anchor = "  document.body.appendChild(d);"
+        if append_anchor not in chat:
+            raise SystemExit("Titik pemasangan drag tidak ditemukan di www/chat.html")
+        drag_handlers = "  // Android WebView: native touch events, without pointer capture.\n  (function(){\n    var meta=$('clMiniMeta'),drag=null;\n    function place(x,y){\n      var maxX=Math.max(0,window.innerWidth-d.offsetWidth),maxY=Math.max(0,window.innerHeight-d.offsetHeight);\n      d.style.left=Math.max(0,Math.min(maxX,x))+'px';\n      d.style.top=Math.max(0,Math.min(maxY,y))+'px';\n      d.style.right='auto';d.style.bottom='auto';\n    }\n    meta.style.touchAction='none';\n    meta.onclick=function(e){e.preventDefault();e.stopPropagation()};\n    meta.addEventListener('touchstart',function(e){\n      if(!d.classList.contains('minimized')||!e.touches||!e.touches.length)return;\n      var t=e.touches[0],r=d.getBoundingClientRect();\n      drag={x:t.clientX,y:t.clientY,left:r.left,top:r.top,moved:false};\n    },{passive:true});\n    meta.addEventListener('touchmove',function(e){\n      if(!drag||!e.touches||!e.touches.length)return;\n      var t=e.touches[0],dx=t.clientX-drag.x,dy=t.clientY-drag.y;\n      if(!drag.moved&&Math.hypot(dx,dy)<6)return;\n      drag.moved=true;e.preventDefault();place(drag.left+dx,drag.top+dy);\n    },{passive:false});\n    meta.addEventListener('touchend',function(){\n      if(!drag)return;var moved=drag.moved;drag=null;\n      if(moved)d.dataset.clDragged='1';else clRestore();\n    });\n    meta.addEventListener('touchcancel',function(){drag=null});\n    meta.addEventListener('mousedown',function(e){\n      if(!d.classList.contains('minimized'))return;\n      var r=d.getBoundingClientRect();drag={x:e.clientX,y:e.clientY,left:r.left,top:r.top,moved:false};e.preventDefault();\n    });\n    window.addEventListener('mousemove',function(e){\n      if(!drag||!('buttons' in e)||!e.buttons)return;\n      var dx=e.clientX-drag.x,dy=e.clientY-drag.y;\n      if(!drag.moved&&Math.hypot(dx,dy)<4)return;\n      drag.moved=true;place(drag.left+dx,drag.top+dy);\n    });\n    window.addEventListener('mouseup',function(){\n      if(!drag)return;var moved=drag.moved;drag=null;\n      if(moved)d.dataset.clDragged='1';else clRestore();\n    });\n  })();"
+        chat = chat.replace(append_anchor, append_anchor + "\\n" + drag_handlers, 1)
+    chat = chat.replace("$('clMiniMeta').onclick=function(){if(d.dataset.clDragged==='1'){d.dataset.clDragged='0';return}clRestore()};",
+                        "$('clMiniMeta').onclick=function(e){e.preventDefault();e.stopPropagation()};", 1)
 
 if "$('clMiniNm').textContent" not in chat:
     paint_anchor = "  $('clSub').textContent=c.st==='live'?fmtD((Date.now()-c.t0)/1000):'';"
