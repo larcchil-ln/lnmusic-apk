@@ -413,26 +413,8 @@ if 'id="clMinimize"' not in chat:
   $('clRestore').onclick=clRestore;
   $('clMiniMeta').onclick=function(){if(d.dataset.clDragged==='1'){d.dataset.clDragged='0';return}clRestore()};
   $('clEndMini').onclick=function(){if(CL)endCall(CL.st==='ring'&&CL.dir==='out'?'cancel':'done')};
-  // Drag the compact call pill without triggering restore.
-  (function(){
-    var drag=null;
-    d.addEventListener('pointerdown',function(e){
-      if(!d.classList.contains('minimized')||!e.target.closest('.cl-mini-meta')||e.target.closest('button'))return;
-      var r=d.getBoundingClientRect();drag={id:e.pointerId,dx:e.clientX-r.left,dy:e.clientY-r.top,moved:false};
-      try{d.setPointerCapture(e.pointerId)}catch(_){}
-      e.preventDefault();
-    });
-    d.addEventListener('pointermove',function(e){
-      if(!drag||drag.id!==e.pointerId)return;
-      var dx=e.clientX-drag.dx,dy=e.clientY-drag.dy;
-      if(Math.abs(e.clientX-(d.getBoundingClientRect().left+drag.dx))>3||Math.abs(e.clientY-(d.getBoundingClientRect().top+drag.dy))>3)drag.moved=true;
-      if(!drag.moved)return;
-      var maxX=Math.max(0,window.innerWidth-d.offsetWidth),maxY=Math.max(0,window.innerHeight-d.offsetHeight);
-      d.style.left=Math.max(0,Math.min(maxX,dx))+'px';d.style.top=Math.max(0,Math.min(maxY,dy))+'px';d.style.right='auto';
-    });
-    function stop(e){if(!drag||drag.id!==e.pointerId)return;if(drag.moved)d.dataset.clDragged='1';try{d.releasePointerCapture(e.pointerId)}catch(_){}drag=null;}
-    d.addEventListener('pointerup',stop);d.addEventListener('pointercancel',stop);
-  })();"""
+  // Touch-safe drag handler is installed by the Android WebView compatibility block.
+"""
     chat = chat[:append_end] + handlers + chat[append_end:]
 
 
