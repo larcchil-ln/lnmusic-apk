@@ -33,7 +33,18 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
+import android.graphics.Rect;
 import androidx.core.app.NotificationCompat;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import com.getcapacitor.JSObject;
 import java.util.List;
 
@@ -48,6 +59,7 @@ public class LnCallService extends Service {
   private PowerManager.WakeLock cpu, prox;
   private AudioFocusRequest focusReq;
   private boolean spk = false, started = false;
+  private NotificationCompat.Builder nbRef;
   private final Handler h = new Handler(Looper.getMainLooper());
 
   @Override public IBinder onBind(Intent i) { return null; }
@@ -63,12 +75,13 @@ public class LnCallService extends Service {
     }
     if (started) return START_NOT_STICKY;
     String name = i == null ? null : i.getStringExtra("name");
+    String avatar = i == null ? null : i.getStringExtra("avatar");
     if (name == null || name.length() == 0) name = "Panggilan";
-    if (!begin(name)) { stopSelf(); }
+    if (!begin(name, avatar)) { stopSelf(); }
     return START_NOT_STICKY;
   }
 
-  private boolean begin(String name) {
+  private boolean begin(String name, final String avatar) {
     Context c = getApplicationContext();
     try {
       NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
@@ -95,11 +108,13 @@ public class LnCallService extends Service {
       Notification n = nb.build();
       if (Build.VERSION.SDK_INT >= 30) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
       else startForeground(ID, n);
+      nbRef = nb;
     } catch (Throwable t) {
       return false;
     }
     started = true;
     inst = this;
+    loadAvatar(avatar);   // foto penelepon menyusul (notifikasi muncul dulu tanpa foto)
     am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
     try {
       PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
@@ -113,6 +128,74 @@ public class LnCallService extends Service {
     } catch (Throwable t) { }
     setSpeaker(false);   // default: speaker telinga, seperti telepon biasa
     return true;
+  }
+
+  /** Unduh foto profil (https saja) di thread terpisah, bulatkan, lalu pasang sebagai ikon besar notifikasi. */
+  private void loadAvatar(final String url) {
+    if (url == null || url.length() > 1000 || !url.startsWith("https://")) return;
+    new Thread(new Runnable() {
+      public void run() {
+        final Bitmap b = fetchCircle(url);
+        if (b == null) return;
+        h.post(new Runnable() {
+          public void run() {
+            if (!started || nbRef == null) return;
+            try {
+              nbRef.setLargeIcon(b);
+              NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+              if (nm != null) nm.notify(ID, nbRef.build());
+            } catch (Throwable t) { }
+          }
+        });
+      }
+    }).start();
+  }
+
+  private Bitmap fetchCircle(String u) {
+    HttpURLConnection cn = null;
+    InputStream in = null;
+    try {
+      cn = (HttpURLConnection) new URL(u).openConnection();
+      cn.setConnectTimeout(6000);
+      cn.setReadTimeout(8000);
+      cn.setInstanceFollowRedirects(true);
+      if (cn.getResponseCode() != 200) return null;
+      in = cn.getInputStream();
+      ByteArrayOutputStream bo = new ByteArrayOutputStream();
+      byte[] buf = new byte[8192];
+      int n, tot = 0;
+      while ((n = in.read(buf)) > 0) {
+        tot += n;
+        if (tot > 4 * 1024 * 1024) return null;   // batas 4 MB
+        bo.write(buf, 0, n);
+      }
+      byte[] data = bo.toByteArray();
+      BitmapFactory.Options o = new BitmapFactory.Options();
+      o.inJustDecodeBounds = true;
+      BitmapFactory.decodeByteArray(data, 0, data.length, o);
+      if (o.outWidth <= 0 || o.outHeight <= 0) return null;
+      int ss = 1;
+      while (Math.min(o.outWidth, o.outHeight) / (ss * 2) >= 256) ss *= 2;
+      o = new BitmapFactory.Options();
+      o.inSampleSize = ss;
+      Bitmap src = BitmapFactory.decodeByteArray(data, 0, data.length, o);
+      if (src == null) return null;
+      final int S = 192;
+      int w = src.getWidth(), hh = src.getHeight(), m = Math.min(w, hh);
+      Rect sr = new Rect((w - m) / 2, (hh - m) / 2, (w - m) / 2 + m, (hh - m) / 2 + m);
+      Bitmap out = Bitmap.createBitmap(S, S, Bitmap.Config.ARGB_8888);
+      Canvas cv = new Canvas(out);
+      Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+      cv.drawCircle(S / 2f, S / 2f, S / 2f, p);
+      p.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SRC_IN));
+      cv.drawBitmap(src, sr, new Rect(0, 0, S, S), p);
+      return out;
+    } catch (Throwable t) {
+      return null;
+    } finally {
+      try { if (in != null) in.close(); } catch (Throwable t) { }
+      if (cn != null) cn.disconnect();
+    }
   }
 
   @SuppressWarnings("deprecation")
@@ -233,7 +316,8 @@ public class LnCallPlugin extends Plugin {
     try {
       Context c = getContext();
       String name = call.getString("name", "Panggilan");
-      ContextCompat.startForegroundService(c, new Intent(c, LnCallService.class).putExtra("name", name));
+      String avatar = call.getString("avatar", "");
+      ContextCompat.startForegroundService(c, new Intent(c, LnCallService.class).putExtra("name", name).putExtra("avatar", avatar == null ? "" : avatar));
       call.resolve();
     } catch (Throwable t) {
       call.reject("start gagal");
