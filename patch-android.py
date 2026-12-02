@@ -307,6 +307,48 @@ public class LocalMusicPlugin extends Plugin {
     return output.toByteArray();
   }
 
+  // Baca potongan byte file lagu (untuk disiarkan ke room). id = ID antrean hasil scan(), bukan _ID MediaStore.
+  // Hasil: { data: base64, size: total byte, mime }. offset sebaiknya kelipatan 3 supaya potongan base64 bisa disambung.
+  @PluginMethod
+  public void readChunk(PluginCall call) {
+    long id = call.getLong("id", -1L);
+    MusicService.Item item = LIB.get(id);
+    if (item == null || item.uri == null) { call.reject("Lagu tidak ditemukan. Pindai ulang musik."); return; }
+    long offset = call.getLong("offset", 0L);
+    int length = call.getInt("length", 0);
+    if (offset < 0) offset = 0;
+    if (length < 1) length = 1;
+    if (length > 262144) length = 262144;
+    try (android.os.ParcelFileDescriptor pfd = getContext().getContentResolver().openFileDescriptor(item.uri, "r")) {
+      if (pfd == null) { call.reject("File lagu tidak bisa dibuka"); return; }
+      try (java.io.FileInputStream in = new java.io.FileInputStream(pfd.getFileDescriptor())) {
+        java.nio.channels.FileChannel ch = in.getChannel();
+        long size = ch.size();
+        if (size <= 0) size = pfd.getStatSize();
+        byte[] buf = new byte[length];
+        int got = 0;
+        if (offset < size) {
+          ch.position(offset);
+          java.nio.ByteBuffer bb = java.nio.ByteBuffer.wrap(buf);
+          while (got < length) {
+            int n = ch.read(bb);
+            if (n < 0) break;
+            got += n;
+          }
+        }
+        byte[] out = got == buf.length ? buf : java.util.Arrays.copyOf(buf, got);
+        String mime = getContext().getContentResolver().getType(item.uri);
+        JSObject r = new JSObject();
+        r.put("data", Base64.encodeToString(out, Base64.NO_WRAP));
+        r.put("size", size);
+        r.put("mime", (mime != null && mime.startsWith("audio/")) ? mime : "audio/mpeg");
+        call.resolve(r);
+      }
+    } catch (Exception e) {
+      call.reject("Gagal membaca file lagu: " + e.getMessage(), e);
+    }
+  }
+
   @PluginMethod
   public void getState(PluginCall call) { call.resolve(MusicService.snapshot()); }
 
