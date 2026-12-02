@@ -313,6 +313,8 @@ public class LocalMusicPlugin extends Plugin {
   public void readChunk(PluginCall call) {
     long id = call.getLong("id", -1L);
     MusicService.Item item = LIB.get(id);
+    // LIB bisa sudah diganti oleh pindai ulang, padahal pemutar masih memegang lagu lama: cari juga di antrean pemutar.
+    if (item == null || item.uri == null) item = MusicService.itemById(id);
     if (item == null || item.uri == null) { call.reject("Lagu tidak ditemukan. Pindai ulang musik."); return; }
     long offset = call.getLong("offset", 0L);
     int length = call.getInt("length", 0);
@@ -460,6 +462,20 @@ new_art = '          Uri a = it.albumUri != null ? it.albumUri : ContentUris.wit
 if old_art not in music:
     raise SystemExit("MusicService album-art URI changed; refusing unsafe patch")
 music = music.replace(old_art, new_art, 1)
+old_state = "  JSObject state() {"
+new_state = """  public static Item itemById(long id) {
+    MusicService s = inst;
+    if (s == null) return null;
+    try {
+      for (Item it : new ArrayList<>(s.q)) if (it != null && it.id == id) return it;
+    } catch (Exception ignored) { }
+    return null;
+  }
+
+  JSObject state() {"""
+if old_state not in music:
+    raise SystemExit("MusicService.state() declaration changed; refusing unsafe patch")
+music = music.replace(old_state, new_state, 1)
 music_path.write_text(music, encoding="utf-8")
 
 # Make manifest permissions/services idempotent and independent of one another.
