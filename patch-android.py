@@ -15,10 +15,8 @@ cfg = json.loads(config_path.read_text(encoding="utf-8"))
 server = cfg.setdefault("server", {})
 server.pop("url", None)
 server["androidScheme"] = "https"
-server.setdefault("allowNavigation", [
-    "lnmusic.web.id", "*.lnmusic.web.id",
-    "lnmusic.vercel.app", "*.vercel.app"
-])
+# Dipaksa (bukan setdefault): config lama di lnmusic-apk.zip masih memuat "*.vercel.app" (semua project Vercel orang lain).
+server["allowNavigation"] = ["lnmusic.web.id", "*.lnmusic.web.id", "lnmusic.vercel.app"]
 config_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 LOCAL_PLUGIN = r'''package com.lnmusic.app;
