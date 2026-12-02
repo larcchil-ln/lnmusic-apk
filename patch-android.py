@@ -244,7 +244,7 @@ public class LocalMusicPlugin extends Plugin {
 
   @PluginMethod
   public void getArtwork(PluginCall call) {
-    long id = call.getLong("id", -1L);
+    long id = call.getData().optLong("id", -1L);
     MusicService.Item item = LIB.get(id);
     if (item == null) { call.resolve(new JSObject()); return; }
     try {
@@ -311,16 +311,16 @@ public class LocalMusicPlugin extends Plugin {
   // Hasil: { data: base64, size: total byte, mime }. offset sebaiknya kelipatan 3 supaya potongan base64 bisa disambung.
   @PluginMethod
   public void readChunk(PluginCall call) {
-    long id = call.getLong("id", -1L);
+    long id = call.getData().optLong("id", -1L);
     MusicService.Item item = LIB.get(id);
     // LIB bisa sudah diganti oleh pindai ulang, padahal pemutar masih memegang lagu lama: cari juga di antrean pemutar.
     if (item == null || item.uri == null) item = MusicService.itemById(id);
     if (item == null || item.uri == null) {
-      call.reject("Lagu tidak ditemukan. Pindai ulang musik. [v2 id=" + id + " lib=" + LIB.size() + " item=" + (item == null ? "null" : "uri-null") + "]");
+      call.reject("Lagu tidak ditemukan. Pindai ulang musik. [v3 id=" + id + " lib=" + LIB.size() + " item=" + (item == null ? "null" : "uri-null") + "]");
       return;
     }
-    long offset = call.getLong("offset", 0L);
-    int length = call.getInt("length", 0);
+    long offset = call.getData().optLong("offset", 0L);
+    int length = call.getData().optInt("length", 0);
     if (offset < 0) offset = 0;
     if (length < 1) length = 1;
     if (length > 262144) length = 262144;
