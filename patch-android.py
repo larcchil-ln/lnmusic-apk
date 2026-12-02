@@ -315,7 +315,10 @@ public class LocalMusicPlugin extends Plugin {
     MusicService.Item item = LIB.get(id);
     // LIB bisa sudah diganti oleh pindai ulang, padahal pemutar masih memegang lagu lama: cari juga di antrean pemutar.
     if (item == null || item.uri == null) item = MusicService.itemById(id);
-    if (item == null || item.uri == null) { call.reject("Lagu tidak ditemukan. Pindai ulang musik."); return; }
+    if (item == null || item.uri == null) {
+      call.reject("Lagu tidak ditemukan. Pindai ulang musik. [v2 id=" + id + " lib=" + LIB.size() + " item=" + (item == null ? "null" : "uri-null") + "]");
+      return;
+    }
     long offset = call.getLong("offset", 0L);
     int length = call.getInt("length", 0);
     if (offset < 0) offset = 0;
