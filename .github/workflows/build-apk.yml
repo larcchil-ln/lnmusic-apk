@@ -13,6 +13,7 @@ on:
       - 'patch-edge.py'
       - 'patch-call.py'
       - 'patch-splash.py'
+      - 'patch-photopicker.py'
       - 'patch-notif.py'
       - 'optimize-web.py'
       - 'lnmusic-apk.zip'
@@ -66,6 +67,7 @@ jobs:
           python3 patch-push.py project
           python3 patch-edge.py project
           python3 patch-call.py project
+          python3 patch-photopicker.py project
           python3 optimize-web.py project/www
           python3 - <<'PY'
           import json, pathlib
