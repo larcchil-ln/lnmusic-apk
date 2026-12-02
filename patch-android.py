@@ -507,6 +507,8 @@ permissions = [
     ('FOREGROUND_SERVICE_MEDIA_PLAYBACK', None),
     ('READ_EXTERNAL_STORAGE', '32'),
     ('READ_MEDIA_AUDIO', None),
+    ('READ_MEDIA_IMAGES', None),
+    ('READ_MEDIA_VIDEO', None),
     ('WRITE_EXTERNAL_STORAGE', '28'),
 ]
 additions = []

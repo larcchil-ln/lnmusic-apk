@@ -184,6 +184,46 @@ public class LnFcmService extends FirebaseMessagingService {
     return bm;
   }
 
+  // Foto profil pengirim: URL avatar dititipkan app lewat setSbAvatars (per cid). Gagal / belum ada -> inisial.
+  static final java.util.HashMap<String, Bitmap> AVB = new java.util.HashMap<String, Bitmap>();
+  static final java.util.HashMap<String, String> AVU = new java.util.HashMap<String, String>();
+
+  static Bitmap sbAv(String cid, String name) {
+    Bitmap b = null;
+    synchronized (AVB) {
+      String u = cid == null ? null : AVU.get(cid);
+      if (u != null) b = AVB.get(u);
+    }
+    return b != null ? b : avatar(name);
+  }
+
+  static void sbAvLoad(Context c, String cid) {
+    try {
+      if (cid == null || cid.length() == 0) return;
+      String u = c.getSharedPreferences("ln_sbav", Context.MODE_PRIVATE).getString(cid, "");
+      if (u == null || u.length() == 0) return;
+      synchronized (AVB) {
+        AVU.put(cid, u);
+        if (AVB.containsKey(u)) return;
+      }
+      Bitmap src = null;
+      java.net.HttpURLConnection h = (java.net.HttpURLConnection) new java.net.URL(u).openConnection();
+      try {
+        h.setConnectTimeout(4000); h.setReadTimeout(6000);
+        if (h.getResponseCode() == 200) src = android.graphics.BitmapFactory.decodeStream(h.getInputStream());
+      } finally { h.disconnect(); }
+      if (src == null) return;
+      int s = 192, w = src.getWidth(), hh = src.getHeight(), m = Math.min(w, hh);
+      Bitmap out = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888);
+      Canvas cv = new Canvas(out);
+      Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+      cv.drawCircle(s / 2f, s / 2f, s / 2f, p);
+      p.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_IN));
+      cv.drawBitmap(src, new android.graphics.Rect((w - m) / 2, (hh - m) / 2, (w - m) / 2 + m, (hh - m) / 2 + m), new android.graphics.Rect(0, 0, s, s), p);
+      synchronized (AVB) { AVB.put(u, out); }
+    } catch (Throwable t) { }
+  }
+
   // Percakapan ala aplikasi chat modern: beberapa pesan terakhir bertumpuk dalam satu notifikasi
   static synchronized NotificationCompat.MessagingStyle convo(String key, String name, String text, boolean mine) {
     long now = System.currentTimeMillis();
@@ -198,7 +238,7 @@ public class LnFcmService extends FirebaseMessagingService {
     String nm = NAMES.get(key);
     if (nm == null) nm = "Pasanganmu";
     Person me = new Person.Builder().setName("Kamu").build();
-    Person other = new Person.Builder().setName(nm).setKey("ln-" + key).setIcon(IconCompat.createWithBitmap(avatar(nm))).build();
+    Person other = new Person.Builder().setName(nm).setKey("ln-" + key).setIcon(IconCompat.createWithBitmap(sbAv(key.startsWith("sb-") ? key.substring(3) : null, nm))).build();
     NotificationCompat.MessagingStyle ms = new NotificationCompat.MessagingStyle(me);
     for (Object[] e : l) {
       ms.addMessage((String) e[0], ((Long) e[1]).longValue(), ((Boolean) e[2]).booleanValue() ? me : other);
@@ -302,11 +342,12 @@ public class LnFcmService extends FirebaseMessagingService {
   }
 
   static void showSbMissed(Context c, String name, String cid) {
+    sbAvLoad(c, cid);
     NotificationManager nm = nm(c);
     sbChannel(nm);
     NotificationCompat.Builder nb = new NotificationCompat.Builder(c, CH_CHAT)
       .setSmallIcon(ic(c, "ln_stat_call")).setColor(GREEN).setColorized(false)
-      .setLargeIcon(avatar(name))
+      .setLargeIcon(sbAv(cid, name))
       .setContentTitle(name)
       .setContentText("Panggilan suara tak terjawab")
       .setCategory(NotificationCompat.CATEGORY_MESSAGE)
@@ -357,7 +398,7 @@ public class LnFcmService extends FirebaseMessagingService {
     return new NotificationCompat.Builder(c, CH_CHAT)
       .setSmallIcon(ic(c, "ln_stat_chat"))
       .setColor(GREEN).setColorized(false)
-      .setLargeIcon(avatar(name))
+      .setLargeIcon(sbAv(cid, name))
       .setStyle(style)
       .setCategory(NotificationCompat.CATEGORY_MESSAGE)
       .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -368,6 +409,7 @@ public class LnFcmService extends FirebaseMessagingService {
   }
 
   static void showSbChat(Context c, String name, String body, String cid) {
+    sbAvLoad(c, cid);
     NotificationManager nm = nm(c);
     sbChannel(nm);
     NotificationCompat.Builder nb = sbBuilder(c, name, cid, convo(sbKey(cid), name, body, false))
@@ -378,6 +420,7 @@ public class LnFcmService extends FirebaseMessagingService {
 
   // Setelah membalas dari notifikasi: balasanmu ikut tampil di percakapan (spinner di tombol Balas berhenti)
   static void sbReplyDone(Context c, String cid, String text, boolean ok) {
+    sbAvLoad(c, cid);
     NotificationManager nm = nm(c);
     sbChannel(nm);
     String name = NAMES.get(sbKey(cid));
@@ -388,7 +431,7 @@ public class LnFcmService extends FirebaseMessagingService {
     } else {
       nb = new NotificationCompat.Builder(c, CH_CHAT)
         .setSmallIcon(ic(c, "ln_stat_chat")).setColor(GREEN).setColorized(false)
-        .setLargeIcon(avatar(name))
+        .setLargeIcon(sbAv(cid, name))
         .setContentTitle("Gagal terkirim")
         .setContentText("Ketuk untuk membuka chat dan coba lagi")
         .setOnlyAlertOnce(true).setAutoCancel(true).setTimeoutAfter(30000)
@@ -615,13 +658,18 @@ import android.provider.Settings;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 import com.google.android.gms.tasks.OnCompleteListener;
 import com.google.android.gms.tasks.Task;
 import com.google.firebase.messaging.FirebaseMessaging;
 
-@CapacitorPlugin(name = "LnPush")
+@CapacitorPlugin(name = "LnPush", permissions = {
+  @Permission(strings = { "android.permission.READ_MEDIA_IMAGES", "android.permission.READ_MEDIA_VIDEO" }, alias = "media")
+})
 public class LnPushPlugin extends Plugin {
   static volatile boolean fg = false;
   static LnPushPlugin inst;
@@ -727,6 +775,38 @@ public class LnPushPlugin extends Plugin {
     JSObject o = new JSObject();
     o.put("rk", rk);
     call.resolve(o);
+  }
+
+  // Android 13+: izin Foto & video, supaya file dari Galeri (content://) bisa dibaca saat mengirim foto/video
+  @PluginMethod
+  public void requestMedia(PluginCall call) {
+    if (Build.VERSION.SDK_INT < 33 || getPermissionState("media") == PermissionState.GRANTED) {
+      JSObject r = new JSObject(); r.put("granted", true); call.resolve(r); return;
+    }
+    requestPermissionForAlias("media", call, "afterMedia");
+  }
+
+  @PermissionCallback
+  private void afterMedia(PluginCall call) {
+    JSObject r = new JSObject();
+    r.put("granted", getPermissionState("media") == PermissionState.GRANTED);
+    call.resolve(r);
+  }
+
+  // JS menitipkan URL foto profil lawan bicara per percakapan ({cid: url}) untuk ikon notifikasi chat
+  @PluginMethod
+  public void setSbAvatars(PluginCall call) {
+    try {
+      org.json.JSONObject o = new org.json.JSONObject(call.getString("map", "{}"));
+      android.content.SharedPreferences.Editor e = getContext().getSharedPreferences("ln_sbav", Context.MODE_PRIVATE).edit().clear();
+      java.util.Iterator<String> it = o.keys();
+      while (it.hasNext()) {
+        String k = it.next(), v = o.optString(k, "");
+        if (v.startsWith("http")) e.putString(k, v);
+      }
+      e.apply();
+    } catch (Throwable t) { }
+    call.resolve();
   }
 
   // JS menitipkan token database ke native supaya balasan dari notifikasi bisa dikirim saat app tertutup
