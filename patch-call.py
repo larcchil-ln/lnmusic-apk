@@ -401,6 +401,26 @@ public class LnCallPlugin extends Plugin {
     }
   }
 
+  /** Diagnostik sementara: keadaan audio saat ini (dibaca JS lalu ditampilkan sebagai toast). */
+  @SuppressWarnings("deprecation")
+  @PluginMethod
+  public void roomDiag(PluginCall call) {
+    JSObject r = new JSObject();
+    try {
+      AudioManager am = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
+      r.put("mode", am.getMode());            // 0 normal, 3 komunikasi
+      r.put("a2dpSeen", a2dpSeen);
+      r.put("a2dpMode", a2dpMode);
+      r.put("spk", am.isSpeakerphoneOn());
+      r.put("svc", LnCallService.inst != null);
+      if (Build.VERSION.SDK_INT >= 31) {
+        AudioDeviceInfo c = am.getCommunicationDevice();
+        r.put("comm", c == null ? -1 : c.getType());   // 2 = speaker HP, 7 = BT SCO
+      }
+    } catch (Throwable t) { }
+    call.resolve(r);
+  }
+
   @SuppressWarnings("deprecation")
   @PluginMethod
   public void roomAudio(PluginCall call) {
@@ -426,7 +446,16 @@ public class LnCallPlugin extends Plugin {
             enf = new Handler(Looper.getMainLooper());
             enfRun = new Runnable() {
               public void run() {
-                try { if (roomOn && a2dpMode && am.getMode() != AudioManager.MODE_NORMAL) am.setMode(AudioManager.MODE_NORMAL); } catch (Throwable t) { }
+                try {
+                  if (roomOn && a2dpMode) {
+                    if (am.getMode() != AudioManager.MODE_NORMAL) am.setMode(AudioManager.MODE_NORMAL);
+                    // WebView/Chromium juga memanggil setSpeakerphoneOn(true) -> di Android 12 itu = setCommunicationDevice(speaker HP). Cabut lagi.
+                    if (Build.VERSION.SDK_INT >= 31) {
+                      AudioDeviceInfo c = am.getCommunicationDevice();
+                      if (c != null && c.getType() == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) am.clearCommunicationDevice();
+                    } else if (am.isSpeakerphoneOn()) am.setSpeakerphoneOn(false);
+                  }
+                } catch (Throwable t) { }
                 if (roomOn && enf != null) enf.postDelayed(this, 500);
               }
             };
