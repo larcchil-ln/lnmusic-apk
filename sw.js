@@ -5,7 +5,7 @@
  * - TIDAK menyentuh: /api/*, YouTube, signaling PeerJS, LRCLIB, atau request non-GET.
  * Naikkan VERSION setiap kali daftar SHELL berubah.
  */
-const VERSION = 'v62-opening-welcome';
+const VERSION = 'v63-watch-plus';
 const SHELL_CACHE = 'lnmusic-shell-' + VERSION;
 const CDN_CACHE = 'lnmusic-cdn-' + VERSION;
 const SHELL = [
@@ -61,6 +61,7 @@ const SHELL = [
   '/ln-offline-video.js',
   '/ln-offline-stream.js',
   '/ln-sync-video.js',
+  '/ln-watch-plus.js',
   '/ln-push.js',
   '/ln-welcome.js',
   '/ln-float.js',
