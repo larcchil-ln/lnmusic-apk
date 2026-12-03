@@ -9,6 +9,9 @@ on:
       - 'patch-edge.py'
       - 'patch-call.py'
       - 'patch-splash.py'
+      - 'patch-startup.py'
+      - 'patch-perf.py'
+      - 'minify-www.py'
       - 'patch-photopicker.py'
       - 'patch-notif.py'
       - 'optimize-web.py'
@@ -64,7 +67,7 @@ jobs:
           python3 patch-edge.py project
           python3 patch-call.py project
           python3 patch-photopicker.py project
-          python3 optimize-web.py project/www
+          python3 optimize-web.py project/www --strict
           python3 - <<'PY'
           import json, pathlib
           p = pathlib.Path('project/capacitor.config.json')
@@ -81,6 +84,10 @@ jobs:
           python3 android-overlay/apply-call.py
           python3 ../patch-notif.py .
           python3 ../patch-splash.py .
+          python3 ../patch-startup.py .
+          python3 ../patch-perf.py .
+          npm install --no-save --no-audit --no-fund --silent --prefix /tmp/esb esbuild@0.24.0 || echo '::warning::esbuild gagal dipasang, minify dilewati'
+          python3 ../minify-www.py . /tmp/esb/node_modules/.bin/esbuild
           npx cap sync android
 
       - name: Build APK debug
