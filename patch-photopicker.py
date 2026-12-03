@@ -53,7 +53,10 @@ FIELDS = r'''  // ===== Pemilih foto bawaan Android (Photo Picker) =====
         long now = System.currentTimeMillis();
         java.io.File[] old = dir.listFiles();
         if (old != null) for (java.io.File o : old) if (now - o.lastModified() > 21600000L) lnRm(o);
-        for (int i = 0; i < out.length; i++) out[i] = lnCopy(list.get(i), new java.io.File(dir, now + "_" + i));
+        for (int i = 0; i < out.length; i++) {
+          String mi = null; try { mi = getContentResolver().getType(list.get(i)); } catch (Throwable ignored) {}
+          out[i] = (mi != null && mi.startsWith("video/")) ? list.get(i) : lnCopy(list.get(i), new java.io.File(dir, now + "_" + i));
+        }
         runOnUiThread(new Runnable() { @Override public void run() { cb.onReceiveValue(out); } });
       }
     }).start();
@@ -129,7 +132,9 @@ CHOOSER = r'''
           }
         }
         // Kamera langsung (capture), dokumen, atau audio: biarkan Capacitor yang menangani
-        if (p.isCaptureEnabled() || other || (!img && !vid)) return super.onShowFileChooser(w, cb, p);
+        // Video-saja juga ke pemilih bawaan: file dibaca langsung dari penyimpanan (tanpa disalin ke cache),
+        // sama seperti browser, jadi ukuran data aplikasi tidak membengkak.
+        if (p.isCaptureEnabled() || other || (!img && !vid) || (vid && !img)) return super.onShowFileChooser(w, cb, p);
         if (lnPickCb != null) lnPickDone(null);   // permintaan lama yang menggantung
         lnPickCb = cb;
         try {
