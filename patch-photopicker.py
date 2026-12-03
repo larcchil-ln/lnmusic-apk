@@ -33,12 +33,59 @@ FIELDS = r'''  // ===== Pemilih foto bawaan Android (Photo Picker) =====
   private androidx.activity.result.ActivityResultLauncher<androidx.activity.result.PickVisualMediaRequest> lnPickMany;
 
   // Callback WebView WAJIB dipanggil tepat sekali (null = batal), kalau tidak input file macet.
-  private void lnPickDone(java.util.List<android.net.Uri> list) {
-    android.webkit.ValueCallback<android.net.Uri[]> cb = lnPickCb;
+  // Foto disalin dulu ke cache app oleh sisi native: WebView sering gagal membaca content:// dari
+  // galeri (NotReadableError). Salinan file:// selalu bisa dibaca.
+  private void lnPickDone(final java.util.List<android.net.Uri> list) {
+    final android.webkit.ValueCallback<android.net.Uri[]> cb = lnPickCb;
     lnPickCb = null;
     if (cb == null) return;
-    if (list == null || list.isEmpty()) cb.onReceiveValue(null);
-    else cb.onReceiveValue(list.toArray(new android.net.Uri[0]));
+    if (list == null || list.isEmpty()) { cb.onReceiveValue(null); return; }
+    new Thread(new Runnable() {
+      @Override public void run() {
+        final android.net.Uri[] out = new android.net.Uri[list.size()];
+        java.io.File dir = new java.io.File(getCacheDir(), "lnpick");
+        dir.mkdirs();
+        long now = System.currentTimeMillis();
+        java.io.File[] old = dir.listFiles();
+        if (old != null) for (java.io.File o : old) if (now - o.lastModified() > 3600000L) lnRm(o);
+        for (int i = 0; i < out.length; i++) out[i] = lnCopy(list.get(i), new java.io.File(dir, now + "_" + i));
+        runOnUiThread(new Runnable() { @Override public void run() { cb.onReceiveValue(out); } });
+      }
+    }).start();
+  }
+
+  private void lnRm(java.io.File f) {
+    java.io.File[] k = f.listFiles();
+    if (k != null) for (java.io.File c : k) lnRm(c);
+    f.delete();
+  }
+
+  private android.net.Uri lnCopy(android.net.Uri u, java.io.File sub) {
+    try {
+      String name = null;
+      android.database.Cursor c = null;
+      try {
+        c = getContentResolver().query(u, new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null);
+        if (c != null && c.moveToFirst()) name = c.getString(0);
+      } catch (Throwable ignored) {} finally { if (c != null) c.close(); }
+      String mime = getContentResolver().getType(u);
+      if (name == null || name.isEmpty()) name = "foto";
+      name = name.replaceAll("[^A-Za-z0-9._-]", "_");
+      if (name.indexOf('.') < 0 && mime != null) {
+        String ext = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime);
+        if (ext != null) name += "." + ext;
+      }
+      sub.mkdirs();
+      java.io.File f = new java.io.File(sub, name);
+      java.io.InputStream in = getContentResolver().openInputStream(u);
+      if (in == null) return u;
+      java.io.OutputStream o = new java.io.FileOutputStream(f);
+      try {
+        byte[] buf = new byte[65536]; int n;
+        while ((n = in.read(buf)) > 0) o.write(buf, 0, n);
+      } finally { try { in.close(); } catch (Throwable ignored) {} o.close(); }
+      return android.net.Uri.fromFile(f);
+    } catch (Throwable e) { return u; }   // gagal salin: pakai alamat asli
   }
 
 '''
