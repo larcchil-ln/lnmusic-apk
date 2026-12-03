@@ -14,6 +14,7 @@ on:
       - 'patch-call.py'
       - 'patch-splash.py'
       - 'patch-photopicker.py'
+      - 'patch-video.py'
       - 'patch-notif.py'
       - 'optimize-web.py'
       - 'lnmusic-apk.zip'
@@ -38,12 +39,17 @@ jobs:
 
       - name: Siapkan source web
         run: |
-          if [ -f lnmusic-main-final.zip ]; then
+          # Utamakan web TERBARU dari repo web; zip hanya cadangan kalau clone gagal.
+          if git clone --depth 1 --branch "${{ github.event.inputs.web_ref || 'main' }}" https://github.com/larcchil-ln/lnmusic.git web-source; then
+            echo "Web dari repo: $(git -C web-source log -1 --format='%h %ad %s' --date=short)"
+          elif [ -f lnmusic-main-final.zip ]; then
+            echo "::warning::Clone repo web gagal, memakai lnmusic-main-final.zip (bisa jadi desain lama)"
+            rm -rf web-source
             mkdir web-tmp && unzip -q lnmusic-main-final.zip -d web-tmp
             D=$(dirname "$(find web-tmp -maxdepth 3 -name index.html | head -n1)")
             mv "$D" web-source
           else
-            git clone --depth 1 --branch "${{ github.event.inputs.web_ref || 'main' }}" https://github.com/larcchil-ln/lnmusic.git web-source
+            echo "Tidak ada sumber web"; exit 1
           fi
           test -f web-source/index.html && test -f web-source/ln-local.js
 
@@ -68,6 +74,7 @@ jobs:
           python3 patch-edge.py project
           python3 patch-call.py project
           python3 patch-photopicker.py project
+          python3 patch-video.py project
           python3 optimize-web.py project/www
           python3 - <<'PY'
           import json, pathlib
