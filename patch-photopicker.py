@@ -167,6 +167,17 @@ CHOOSER = r'''
           return super.onShowFileChooser(w, cb, p);
         }
       }
+
+      // Poster bawaan WebView (kotak abu-abu + segitiga play yang melar) diganti bitmap hitam polos,
+      // supaya video / kamera tidak menampilkan gambar aneh sebelum frame pertama siap.
+      @Override
+      public android.graphics.Bitmap getDefaultVideoPoster() {
+        try {
+          android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888);
+          b.eraseColor(android.graphics.Color.BLACK);
+          return b;
+        } catch (Throwable e) { return super.getDefaultVideoPoster(); }
+      }
 '''
 swap("      public void onHideCustomView() { exitCustom(); }\n",
      "      public void onHideCustomView() { exitCustom(); }\n" + CHOOSER)

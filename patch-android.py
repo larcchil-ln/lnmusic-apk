@@ -94,7 +94,11 @@ public class LocalMusicPlugin extends Plugin {
     else call.reject("Izin akses musik ditolak. Aktifkan izin Musik dan audio di Pengaturan Android.");
   }
 
+  // Format file per lagu (ekstensi|mime), dikirim ke JS untuk ditampilkan sebagai FLAC / MP3 / OPUS dst.
+  private static final java.util.HashMap<String, String> FMT = new java.util.HashMap<>();
+
   private void doScan(PluginCall call) {
+    FMT.clear();
     try {
       final int minDur = call.getInt("minDuration", 30000);
       final String selection = MediaStore.Audio.Media.IS_MUSIC + " != 0 AND "
@@ -106,7 +110,9 @@ public class LocalMusicPlugin extends Plugin {
         MediaStore.Audio.Media.ARTIST,
         MediaStore.Audio.Media.ALBUM,
         MediaStore.Audio.Media.DURATION,
-        MediaStore.Audio.Media.ALBUM_ID
+        MediaStore.Audio.Media.ALBUM_ID,
+        MediaStore.Audio.Media.DISPLAY_NAME,
+        MediaStore.Audio.Media.MIME_TYPE
       };
 
       List<String> volumes = new ArrayList<>();
@@ -148,6 +154,11 @@ public class LocalMusicPlugin extends Plugin {
             item.dur = cursor.getLong(4);
             item.albumId = cursor.getLong(5);
             item.volumeName = volume;
+            try {
+              String dn = cursor.getString(6), mt = cursor.getString(7), ex = "";
+              if (dn != null && dn.lastIndexOf('.') >= 0) ex = dn.substring(dn.lastIndexOf('.') + 1).toLowerCase(java.util.Locale.ROOT);
+              FMT.put(ContentUris.withAppendedId(audioBase, mediaId).toString(), ex + "|" + (mt == null ? "" : mt));
+            } catch (Exception ignored) { }
             item.storage = (Build.VERSION.SDK_INT < 29 || MediaStore.VOLUME_EXTERNAL_PRIMARY.equals(volume))
               ? "Memori Internal" : "Kartu SD";
             item.uri = ContentUris.withAppendedId(audioBase, mediaId);
@@ -184,6 +195,8 @@ public class LocalMusicPlugin extends Plugin {
         row.put("album", item.album);
         row.put("dur", item.dur);
         row.put("storage", item.storage);
+        String ff = item.uri == null ? null : FMT.get(item.uri.toString());
+        if (ff != null) { int bar = ff.indexOf('|'); row.put("ext", ff.substring(0, bar)); row.put("mime", ff.substring(bar + 1)); }
         items.put(row);
       }
 
@@ -275,16 +288,8 @@ public class LocalMusicPlugin extends Plugin {
     return BitmapFactory.decodeByteArray(raw, 0, raw.length, opts);
   }
 
-  // Urutan: album art MediaStore -> thumbnail sistem (Android 10+) -> sampul yang tertanam di file musik
+  // Urutan: sampul yang tertanam di file musik (metadata bawaan lagu) -> album art MediaStore -> thumbnail sistem (Android 10+)
   private Bitmap loadArt(MusicService.Item item) {
-    if (item.albumUri != null) {
-      try (java.io.InputStream in = getContext().getContentResolver().openInputStream(item.albumUri)) {
-        if (in != null) { Bitmap b = decodeBytes(readAll(in)); if (b != null) return b; }
-      } catch (Exception ignored) { }
-    }
-    if (Build.VERSION.SDK_INT >= 29 && item.uri != null) {
-      try { return getContext().getContentResolver().loadThumbnail(item.uri, new android.util.Size(512, 512), null); } catch (Exception ignored) { }
-    }
     if (item.uri != null) {
       android.media.MediaMetadataRetriever r = new android.media.MediaMetadataRetriever();
       try {
@@ -295,6 +300,14 @@ public class LocalMusicPlugin extends Plugin {
       } finally {
         try { r.release(); } catch (Exception ignored) { }
       }
+    }
+    if (item.albumUri != null) {
+      try (java.io.InputStream in = getContext().getContentResolver().openInputStream(item.albumUri)) {
+        if (in != null) { Bitmap b = decodeBytes(readAll(in)); if (b != null) return b; }
+      } catch (Exception ignored) { }
+    }
+    if (Build.VERSION.SDK_INT >= 29 && item.uri != null) {
+      try { return getContext().getContentResolver().loadThumbnail(item.uri, new android.util.Size(512, 512), null); } catch (Exception ignored) { }
     }
     return null;
   }
