@@ -90,8 +90,43 @@ jobs:
           python3 ../minify-www.py . /tmp/esb/node_modules/.bin/esbuild
           npx cap sync android
 
+      - name: Tanda tangan tetap dan versi naik (supaya APK baru bisa menimpa yang lama)
+        working-directory: project/android
+        env:
+          KS_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          RUN_NO: ${{ github.run_number }}
+        run: |
+          G=app/build.gradle
+          test -f "$G" || { echo "app/build.gradle tidak ditemukan"; exit 1; }
+          # versionCode harus selalu naik, kalau tidak Android menolak sebagai update
+          sed -i -E "s/versionCode [0-9]+/versionCode $RUN_NO/" "$G"
+          sed -i -E "s/versionName \"[^\"]*\"/versionName \"1.0.$RUN_NO\"/" "$G"
+          grep -n "versionCode\|versionName" "$G"
+          if [ -n "$KS_BASE64" ]; then
+            printf '%s' "$KS_BASE64" | base64 -d > app/ln-release.jks
+            cat >> "$G" <<'EOF'
+
+          android {
+              signingConfigs {
+                  debug {
+                      storeFile file('ln-release.jks')
+                      storePassword System.getenv('KS_PASS')
+                      keyAlias System.getenv('KS_ALIAS')
+                      keyPassword System.getenv('KS_PASS')
+                  }
+              }
+          }
+          EOF
+            echo "APK akan ditandatangani dengan keystore tetap."
+          else
+            echo "::warning::Secret KEYSTORE_BASE64 belum dibuat. APK memakai kunci acak GitHub, jadi TIDAK bisa menimpa APK lama (harus uninstall dulu)."
+          fi
+
       - name: Build APK debug
         working-directory: project/android
+        env:
+          KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon --stacktrace
