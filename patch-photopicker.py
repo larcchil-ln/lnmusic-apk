@@ -31,6 +31,7 @@ FIELDS = r'''  // ===== Pemilih foto bawaan Android (Photo Picker) =====
   private android.webkit.ValueCallback<android.net.Uri[]> lnPickCb;
   private androidx.activity.result.ActivityResultLauncher<androidx.activity.result.PickVisualMediaRequest> lnPickOne;
   private androidx.activity.result.ActivityResultLauncher<androidx.activity.result.PickVisualMediaRequest> lnPickMany;
+  private androidx.activity.result.ActivityResultLauncher<String[]> lnPickDoc;
 
   // Callback WebView WAJIB dipanggil tepat sekali (null = batal), kalau tidak input file macet.
   // Foto disalin dulu ke cache app oleh sisi native: WebView sering gagal membaca content:// dari
@@ -106,6 +107,14 @@ REG = r'''    lnPickOne = registerForActivityResult(
     lnPickMany = registerForActivityResult(
       new androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia(),
       uris -> lnPickDone(uris));
+    lnPickDoc = registerForActivityResult(
+      new androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+      uri -> {
+        final android.webkit.ValueCallback<android.net.Uri[]> cb = lnPickCb;
+        lnPickCb = null;
+        if (cb == null) return;
+        cb.onReceiveValue(uri == null ? null : new android.net.Uri[]{uri});
+      });
 '''
 swap("    super.onCreate(savedInstanceState);\n", "    super.onCreate(savedInstanceState);\n" + REG)
 
@@ -132,9 +141,15 @@ CHOOSER = r'''
           }
         }
         // Kamera langsung (capture), dokumen, atau audio: biarkan Capacitor yang menangani
-        // Video-saja juga ke pemilih bawaan: file dibaca langsung dari penyimpanan (tanpa disalin ke cache),
-        // sama seperti browser, jadi ukuran data aplikasi tidak membengkak.
-        if (p.isCaptureEnabled() || other || (!img && !vid) || (vid && !img)) return super.onShowFileChooser(w, cb, p);
+        if (p.isCaptureEnabled() || other || (!img && !vid)) return super.onShowFileChooser(w, cb, p);
+        // Video-saja: pemilih file sistem (OpenDocument), alamat file dikembalikan LANGSUNG ke WebView
+        // tanpa disalin ke cache, jadi ukuran data aplikasi tidak membengkak (sama seperti browser).
+        if (vid && !img) {
+          if (lnPickCb != null) lnPickDone(null);
+          lnPickCb = cb;
+          try { lnPickDoc.launch(new String[]{"video/*", "video/x-matroska"}); return true; }
+          catch (Throwable e) { lnPickCb = null; return super.onShowFileChooser(w, cb, p); }
+        }
         if (lnPickCb != null) lnPickDone(null);   // permintaan lama yang menggantung
         lnPickCb = cb;
         try {
