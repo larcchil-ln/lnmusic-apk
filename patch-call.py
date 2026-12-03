@@ -352,6 +352,9 @@ public class LnCallPlugin extends Plugin {
   //   3. speaker luar HP (MODE_IN_COMMUNICATION), mic tetap mic HP
   private static boolean roomOn = false;
   private static boolean a2dpMode = false;
+  private static boolean a2dpSeen = false;   // A2DP terdeteksi (dicek SEBELUM mic menyala, saat daftar perangkat masih utuh); sticky sampai room audio dimatikan
+  private static Handler enf;
+  private static Runnable enfRun;
   private static AudioManager.OnModeChangedListener modeLn;
   private static AudioDeviceCallback devCb;
 
@@ -362,6 +365,7 @@ public class LnCallPlugin extends Plugin {
 
   @SuppressWarnings("deprecation")
   private static void routeRoom(AudioManager am) {
+    if (hasOut(am, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)) a2dpSeen = true;
     if (Build.VERSION.SDK_INT >= 31) {
       List<AudioDeviceInfo> ds = am.getAvailableCommunicationDevices();
       int[] wired = { AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_USB_HEADSET };
@@ -376,7 +380,7 @@ public class LnCallPlugin extends Plugin {
         am.setCommunicationDevice(pick);
         return;
       }
-      if (hasOut(am, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)) {
+      if (a2dpSeen) {
         a2dpMode = true;                       // jalur media biasa -> ke speaker Bluetooth
         am.clearCommunicationDevice();
         am.setMode(AudioManager.MODE_NORMAL);
@@ -386,15 +390,14 @@ public class LnCallPlugin extends Plugin {
       am.setMode(AudioManager.MODE_IN_COMMUNICATION);
       for (AudioDeviceInfo d : ds) if (d.getType() == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) { am.setCommunicationDevice(d); break; }
     } else {
-      boolean headset = false, a2dp = false;
+      boolean headset = false;
       for (AudioDeviceInfo d : am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
         int t = d.getType();
         if (t == AudioDeviceInfo.TYPE_WIRED_HEADSET || t == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || t == AudioDeviceInfo.TYPE_USB_HEADSET) headset = true;
-        if (t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP) a2dp = true;
       }
-      a2dpMode = false;
-      am.setMode(a2dp && !headset ? AudioManager.MODE_NORMAL : AudioManager.MODE_IN_COMMUNICATION);
-      am.setSpeakerphoneOn(!headset && !a2dp);
+      a2dpMode = a2dpSeen && !headset;
+      am.setMode(a2dpMode ? AudioManager.MODE_NORMAL : AudioManager.MODE_IN_COMMUNICATION);
+      am.setSpeakerphoneOn(!headset && !a2dpSeen);
     }
   }
 
@@ -418,6 +421,17 @@ public class LnCallPlugin extends Plugin {
             };
             am.addOnModeChangedListener(ContextCompat.getMainExecutor(ctx), modeLn);
           }
+          if (enf == null) {
+            // Cadangan (semua versi Android): selama rute A2DP aktif, paksa MODE_NORMAL lagi bila WebView menggantinya.
+            enf = new Handler(Looper.getMainLooper());
+            enfRun = new Runnable() {
+              public void run() {
+                try { if (roomOn && a2dpMode && am.getMode() != AudioManager.MODE_NORMAL) am.setMode(AudioManager.MODE_NORMAL); } catch (Throwable t) { }
+                if (roomOn && enf != null) enf.postDelayed(this, 500);
+              }
+            };
+            enf.postDelayed(enfRun, 500);
+          }
           if (devCb == null) {
             devCb = new AudioDeviceCallback() {
               public void onAudioDevicesAdded(AudioDeviceInfo[] d) { try { if (roomOn) routeRoom(am); } catch (Throwable t) { } }
@@ -426,7 +440,9 @@ public class LnCallPlugin extends Plugin {
             am.registerAudioDeviceCallback(devCb, new Handler(Looper.getMainLooper()));
           }
         } else if (roomOn) {
-          roomOn = false; a2dpMode = false;
+          roomOn = false; a2dpMode = false; a2dpSeen = false;
+          try { if (enf != null && enfRun != null) enf.removeCallbacks(enfRun); } catch (Throwable t) { }
+          enf = null; enfRun = null;
           try { if (modeLn != null && Build.VERSION.SDK_INT >= 31) am.removeOnModeChangedListener(modeLn); } catch (Throwable t) { }
           modeLn = null;
           try { if (devCb != null) am.unregisterAudioDeviceCallback(devCb); } catch (Throwable t) { }
