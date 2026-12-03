@@ -45,9 +45,18 @@ def warn(msg):
     print("::warning::optimize-web: " + msg)
 
 
-def run(cmd, cwd):
-    print("$ " + " ".join(cmd))
-    subprocess.run(cmd, cwd=str(cwd), check=True)
+def run(cmd, cwd, tries=1):
+    """Jalankan perintah; ulangi sampai `tries` kali (jeda 5/10 dtk) bila gagal, mis. npm putus sesaat."""
+    import time
+    for i in range(1, tries + 1):
+        print("$ " + " ".join(cmd) + ("   (percobaan %d/%d)" % (i, tries) if tries > 1 else ""))
+        try:
+            subprocess.run(cmd, cwd=str(cwd), check=True)
+            return
+        except subprocess.CalledProcessError:
+            if i == tries:
+                raise
+            time.sleep(5 * i)
 
 
 def sub_once(html, pattern, repl, label):
@@ -65,7 +74,7 @@ def build_assets(tmp):
     pkgs = ["tailwindcss@" + TAILWIND, "lucide@" + LUCIDE, "peerjs@" + PEERJS, "@supabase/supabase-js@" + SUPABASE] + \
            ["@fontsource/" + f[0] for f in FONTS]
     run(["npm", "init", "-y"], tmp)
-    run(["npm", "install", "--no-audit", "--no-fund", "--silent"] + pkgs, tmp)
+    run(["npm", "install", "--no-audit", "--no-fund", "--silent"] + pkgs, tmp, tries=3)
     nm = tmp / "node_modules"
 
     # --- Tailwind: scan semua .html/.js di www, termasuk class yang ditulis di string JS ---
@@ -155,19 +164,24 @@ def patch_html(ok):
         INDEX.write_text(html, encoding="utf-8")
     left = re.findall(r'(?:src|href)="(https?://(?:cdn\.tailwindcss\.com|unpkg\.com|cdn\.jsdelivr\.net/npm/peerjs|fonts\.googleapis\.com)[^"]*)"', html)
     print("Sisa referensi CDN di index.html: %s" % (left or "tidak ada"))
+    return left
 
 
 def patch_chat(ok):
     chat = WWW / "chat.html"
-    if "supabase" not in ok or not chat.exists():
-        return
+    if not chat.exists():
+        return []
+    if "supabase" not in ok:
+        return re.findall(r'src="(https://cdn\.jsdelivr\.net/npm/@supabase[^"]*)"', chat.read_text(encoding="utf-8"))
     html = chat.read_text(encoding="utf-8")
     html = sub_once(html, r'<script src="https://cdn\.jsdelivr\.net/npm/@supabase/supabase-js@[^"]*"></script>',
                     '<script src="./vendor/supabase.js"></script>', "supabase-js lokal (chat.html)")
     chat.write_text(html, encoding="utf-8")
+    return re.findall(r'src="(https://cdn\.jsdelivr\.net/npm/@supabase[^"]*)"', html)
 
 
 def main():
+    strict = "--strict" in sys.argv
     if not INDEX.exists():
         print("index.html tidak ada di %s" % WWW)
         sys.exit(1)
@@ -181,8 +195,17 @@ def main():
         except Exception as e:  # noqa: BLE001
             warn("npm gagal total, semua tetap pakai CDN: %s" % e)
             ok = set()
-    patch_html(ok)
-    patch_chat(ok)
+    left = (patch_html(ok) or []) + (patch_chat(ok) or [])
+    if left:
+        msg = "masih ada %d referensi CDN (APK akan tampil rusak saat internet buruk): %s" % (len(left), left)
+        if strict:
+            print("::error::optimize-web: " + msg)
+            print("::error::optimize-web: build dihentikan (--strict). Jalankan ulang workflow; kalau terus gagal, "
+                  "lihat log langkah npm di atas.")
+            sys.exit(1)
+        warn(msg)
+    else:
+        print("optimize-web: OK, semua dependensi sudah lokal (tanpa CDN).")
 
 
 if __name__ == "__main__":
