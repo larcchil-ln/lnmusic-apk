@@ -292,6 +292,13 @@ PLUGIN = r'''package com.lnmusic.app;
 
 import android.content.Context;
 import android.content.Intent;
+import android.media.AudioDeviceCallback;
+import android.media.AudioDeviceInfo;
+import android.media.AudioManager;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import java.util.List;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -337,6 +344,100 @@ public class LnCallPlugin extends Plugin {
     if (s != null) s.setSpeaker(on != null && on);
     call.resolve();
   }
+
+  // ---- Audio untuk VOICE DI ROOM MUSIK (WebView getUserMedia) ----
+  // Prioritas rute (Android 12+):
+  //   1. headset kabel / USB
+  //   2. speaker Bluetooth/headphone A2DP -> mode NORMAL: suara ke Bluetooth (kualitas stereo), mic tetap mic HP
+  //   3. speaker luar HP (MODE_IN_COMMUNICATION), mic tetap mic HP
+  private static boolean roomOn = false;
+  private static boolean a2dpMode = false;
+  private static AudioManager.OnModeChangedListener modeLn;
+  private static AudioDeviceCallback devCb;
+
+  private static boolean hasOut(AudioManager am, int type) {
+    for (AudioDeviceInfo d : am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) if (d.getType() == type) return true;
+    return false;
+  }
+
+  @SuppressWarnings("deprecation")
+  private static void routeRoom(AudioManager am) {
+    if (Build.VERSION.SDK_INT >= 31) {
+      List<AudioDeviceInfo> ds = am.getAvailableCommunicationDevices();
+      int[] wired = { AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_USB_HEADSET };
+      AudioDeviceInfo pick = null;
+      for (int ty : wired) {
+        for (AudioDeviceInfo d : ds) if (d.getType() == ty) { pick = d; break; }
+        if (pick != null) break;
+      }
+      if (pick != null) {
+        a2dpMode = false;
+        am.setMode(AudioManager.MODE_IN_COMMUNICATION);
+        am.setCommunicationDevice(pick);
+        return;
+      }
+      if (hasOut(am, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)) {
+        a2dpMode = true;                       // jalur media biasa -> ke speaker Bluetooth
+        am.clearCommunicationDevice();
+        am.setMode(AudioManager.MODE_NORMAL);
+        return;
+      }
+      a2dpMode = false;
+      am.setMode(AudioManager.MODE_IN_COMMUNICATION);
+      for (AudioDeviceInfo d : ds) if (d.getType() == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) { am.setCommunicationDevice(d); break; }
+    } else {
+      boolean headset = false, a2dp = false;
+      for (AudioDeviceInfo d : am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+        int t = d.getType();
+        if (t == AudioDeviceInfo.TYPE_WIRED_HEADSET || t == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || t == AudioDeviceInfo.TYPE_USB_HEADSET) headset = true;
+        if (t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP) a2dp = true;
+      }
+      a2dpMode = false;
+      am.setMode(a2dp && !headset ? AudioManager.MODE_NORMAL : AudioManager.MODE_IN_COMMUNICATION);
+      am.setSpeakerphoneOn(!headset && !a2dp);
+    }
+  }
+
+  @SuppressWarnings("deprecation")
+  @PluginMethod
+  public void roomAudio(PluginCall call) {
+    Boolean on = call.getBoolean("on", false);
+    try {
+      if (LnCallService.inst == null) {   // jangan ganggu telepon chat yang sedang berjalan
+        final Context ctx = getContext();
+        final AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+        if (on != null && on) {
+          roomOn = true;
+          routeRoom(am);
+          if (Build.VERSION.SDK_INT >= 31 && modeLn == null) {
+            // Chromium/WebView suka memaksa MODE_IN_COMMUNICATION lagi saat mic menyala; kembalikan bila rute A2DP aktif.
+            modeLn = new AudioManager.OnModeChangedListener() {
+              public void onModeChanged(int mode) {
+                try { if (roomOn && a2dpMode && mode != AudioManager.MODE_NORMAL) am.setMode(AudioManager.MODE_NORMAL); } catch (Throwable t) { }
+              }
+            };
+            am.addOnModeChangedListener(ContextCompat.getMainExecutor(ctx), modeLn);
+          }
+          if (devCb == null) {
+            devCb = new AudioDeviceCallback() {
+              public void onAudioDevicesAdded(AudioDeviceInfo[] d) { try { if (roomOn) routeRoom(am); } catch (Throwable t) { } }
+              public void onAudioDevicesRemoved(AudioDeviceInfo[] d) { try { if (roomOn) routeRoom(am); } catch (Throwable t) { } }
+            };
+            am.registerAudioDeviceCallback(devCb, new Handler(Looper.getMainLooper()));
+          }
+        } else if (roomOn) {
+          roomOn = false; a2dpMode = false;
+          try { if (modeLn != null && Build.VERSION.SDK_INT >= 31) am.removeOnModeChangedListener(modeLn); } catch (Throwable t) { }
+          modeLn = null;
+          try { if (devCb != null) am.unregisterAudioDeviceCallback(devCb); } catch (Throwable t) { }
+          devCb = null;
+          if (Build.VERSION.SDK_INT >= 31) am.clearCommunicationDevice(); else am.setSpeakerphoneOn(false);
+          am.setMode(AudioManager.MODE_NORMAL);
+        }
+      }
+    } catch (Throwable t) { }
+    call.resolve();
+  }
 }
 '''
 
@@ -352,7 +453,7 @@ for name in ["LnCallService.java", "LnCallPlugin.java"]:
 
 manifest = base / "AndroidManifest.xml"
 text = manifest.read_text(encoding="utf-8")
-for perm in ["FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MICROPHONE", "RECORD_AUDIO", "MODIFY_AUDIO_SETTINGS", "WAKE_LOCK"]:
+for perm in ["FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MICROPHONE", "RECORD_AUDIO", "MODIFY_AUDIO_SETTINGS", "BLUETOOTH_CONNECT", "WAKE_LOCK"]:
     full = "android.permission." + perm
     if full not in text:
         text = text.replace("<application", '<uses-permission android:name="' + full + '" />\n    <application', 1)
