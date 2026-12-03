@@ -9,13 +9,11 @@ on:
     branches: [main]
     paths:
       - 'patch-android.py'
-      - 'patch-web-compat.py'
       - 'patch-push.py'
       - 'patch-edge.py'
       - 'patch-call.py'
       - 'patch-splash.py'
       - 'patch-photopicker.py'
-      - 'patch-video.py'
       - 'patch-notif.py'
       - 'optimize-web.py'
       - 'lnmusic-apk.zip'
@@ -70,13 +68,11 @@ jobs:
           fi
           mkdir -p project/www
           rsync -a --delete --exclude '.git' --exclude 'api' web-source/ project/www/
-          python3 patch-web-compat.py project
           python3 patch-android.py project
           python3 patch-push.py project
           python3 patch-edge.py project
           python3 patch-call.py project
           python3 patch-photopicker.py project
-          python3 patch-video.py project
           python3 optimize-web.py project/www
           python3 - <<'PY'
           import json, pathlib
