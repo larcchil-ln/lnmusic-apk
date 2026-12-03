@@ -43,11 +43,16 @@ FIELDS = r'''  // ===== Pemilih foto bawaan Android (Photo Picker) =====
     new Thread(new Runnable() {
       @Override public void run() {
         final android.net.Uri[] out = new android.net.Uri[list.size()];
+        try {
+          String m0 = getContentResolver().getType(list.get(0));
+          if (m0 != null && m0.startsWith("video/")) runOnUiThread(new Runnable() { @Override public void run() {
+            android.widget.Toast.makeText(MainActivity.this, "Menyiapkan video...", android.widget.Toast.LENGTH_SHORT).show(); } });
+        } catch (Throwable ignored) {}
         java.io.File dir = new java.io.File(getCacheDir(), "lnpick");
         dir.mkdirs();
         long now = System.currentTimeMillis();
         java.io.File[] old = dir.listFiles();
-        if (old != null) for (java.io.File o : old) if (now - o.lastModified() > 3600000L) lnRm(o);
+        if (old != null) for (java.io.File o : old) if (now - o.lastModified() > 21600000L) lnRm(o);
         for (int i = 0; i < out.length; i++) out[i] = lnCopy(list.get(i), new java.io.File(dir, now + "_" + i));
         runOnUiThread(new Runnable() { @Override public void run() { cb.onReceiveValue(out); } });
       }
@@ -114,6 +119,12 @@ CHOOSER = r'''
             if (s.isEmpty()) continue;
             if (s.startsWith("image/")) img = true;
             else if (s.startsWith("video/")) vid = true;
+            else if (s.startsWith(".")) {   // mis. ".mkv" di samping "video/*"
+              String e = s.substring(1);
+              if ("|mp4|m4v|mkv|mov|webm|3gp|avi|".indexOf("|" + e + "|") >= 0) vid = true;
+              else if ("|jpg|jpeg|png|gif|webp|heic|heif|".indexOf("|" + e + "|") >= 0) img = true;
+              else other = true;
+            }
             else other = true;   // audio/*, .pdf, dll -> pemilih file biasa
           }
         }
