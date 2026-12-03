@@ -1,10 +1,6 @@
 name: Build APK
 on:
   workflow_dispatch:
-    inputs:
-      web_ref:
-        description: 'Branch repo web (dipakai hanya kalau tidak ada lnmusic-main-final.zip)'
-        default: 'main'
   push:
     branches: [main]
     paths:
@@ -38,18 +34,13 @@ jobs:
 
       - name: Siapkan source web
         run: |
-          # Utamakan web TERBARU dari repo web; zip hanya cadangan kalau clone gagal.
-          if git clone --depth 1 --branch "${{ github.event.inputs.web_ref || 'main' }}" https://github.com/larcchil-ln/lnmusic.git web-source; then
-            echo "Web dari repo: $(git -C web-source log -1 --format='%h %ad %s' --date=short)"
-          elif [ -f lnmusic-main-final.zip ]; then
-            echo "::warning::Clone repo web gagal, memakai lnmusic-main-final.zip (bisa jadi desain lama)"
-            rm -rf web-source
-            mkdir web-tmp && unzip -q lnmusic-main-final.zip -d web-tmp
-            D=$(dirname "$(find web-tmp -maxdepth 3 -name index.html | head -n1)")
-            mv "$D" web-source
-          else
-            echo "Tidak ada sumber web"; exit 1
-          fi
+          # Sumber web = lnmusic-main-final.zip di repo APK ini (tidak clone repo web).
+          test -f lnmusic-main-final.zip || { echo "lnmusic-main-final.zip tidak ada di repo APK"; exit 1; }
+          rm -rf web-source web-tmp
+          mkdir web-tmp && unzip -q lnmusic-main-final.zip -d web-tmp
+          D=$(dirname "$(find web-tmp -maxdepth 3 -name index.html | head -n1)")
+          mv "$D" web-source
+          echo "Web dari lnmusic-main-final.zip: $(ls web-source | wc -l) item"
           test -f web-source/index.html && test -f web-source/ln-local.js
 
       - name: Siapkan proyek Android
