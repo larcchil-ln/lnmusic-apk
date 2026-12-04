@@ -55,9 +55,9 @@ jobs:
           if tag not in html:
               anchor = '  <script src="./ln-gamegrid.js"></script>'
               if anchor in html:
-                  html = html.replace(anchor, '  ' + tag + '\\n' + anchor, 1)
+                  html = html.replace(anchor, '  ' + tag + '\n' + anchor, 1)
               else:
-                  html = html.replace('</body>', '  ' + tag + '\\n</body>', 1)
+                  html = html.replace('</body>', '  ' + tag + '\n</body>', 1)
               p.write_text(html, encoding='utf-8')
           print('Tebak Daerah: modul dan pemanggilannya siap di www/')
           PY
