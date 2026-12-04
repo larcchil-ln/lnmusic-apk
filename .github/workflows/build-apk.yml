@@ -45,7 +45,7 @@ jobs:
           mv "$D" web-source
           echo "Web dari lnmusic-main-final.zip: $(ls web-source | wc -l) item"
           test -f web-source/index.html && test -f web-source/ln-local.js
-          # Ambil hanya modul Tebak Daerah terbaru dari repo web; tidak menimpa file/fitur lain.
+          # Ambil modul Tebak Daerah terbaru dari repo web (termasuk layar Gas main tanpa teks izin/status); tidak menimpa file/fitur lain.
           curl -fsSL https://raw.githubusercontent.com/larcchil-ln/lnmusic/main/ln-tebakdaerah.js -o web-source/ln-tebakdaerah.js
           python3 - <<'PY'
           from pathlib import Path
