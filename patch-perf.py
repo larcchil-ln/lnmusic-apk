@@ -32,9 +32,9 @@ n0 = len(h)
 
 # Urutan ASLI di index.html (gamegrid harus paling akhir karena menata kartu game yang dibuat game lain)
 GAMES = ["ln-game.js", "ln-draw.js", "ln-flappy.js", "ln-pernah.js", "ln-tod.js", "ln-ular.js",
-         "ln-hockey.js", "ln-blockbuster.js", "ln-pesawat.js", "ln-juleha.js", "ln-photobooth-fx.js", "ln-photobooth.js", "ln-gamegrid.js"]
+         "ln-hockey.js", "ln-blockbuster.js", "ln-pesawat.js", "ln-juleha.js", "ln-ludow.js", "ln-photobooth-fx.js", "ln-photobooth.js", "ln-gamegrid.js"]
 RECV = ["lnGameRecv", "lnDrawRecv", "lnFlappyRecv", "lnPernahRecv", "lnTodRecv", "lnUlarRecv",
-        "lnHockeyRecv", "lnPhotoRecv"]
+        "lnHockeyRecv", "lnLudowRecv", "lnPhotoRecv"]
 
 # ---------------------------------------------------------------- 1) tunda game
 LOADER = r'''<script id="ln-lazy-games">(function(){
