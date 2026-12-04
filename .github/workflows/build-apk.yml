@@ -3,21 +3,13 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths:
-      - 'patch-android.py'
-      - 'patch-push.py'
-      - 'patch-edge.py'
-      - 'patch-call.py'
-      - 'patch-splash.py'
-      - 'patch-startup.py'
-      - 'patch-perf.py'
-      - 'minify-www.py'
-      - 'patch-photopicker.py'
-      - 'patch-notif.py'
-      - 'optimize-web.py'
-      - 'lnmusic-apk.zip'
-      - 'lnmusic-main-final.zip'
-      - '.github/workflows/build-apk.yml'
+    paths-ignore:
+      - '**.md'
+      - 'LICENSE'
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -45,22 +37,6 @@ jobs:
           mv "$D" web-source
           echo "Web dari lnmusic-main-final.zip: $(ls web-source | wc -l) item"
           test -f web-source/index.html && test -f web-source/ln-local.js
-          # Ambil modul Tebak Daerah terbaru dari repo web (termasuk layar Gas main tanpa teks izin/status); tidak menimpa file/fitur lain.
-          curl -fsSL https://raw.githubusercontent.com/larcchil-ln/lnmusic/main/ln-tebakdaerah.js -o web-source/ln-tebakdaerah.js
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path('web-source/index.html')
-          html = p.read_text(encoding='utf-8')
-          tag = '<script src="./ln-tebakdaerah.js"></script>'
-          if tag not in html:
-              anchor = '  <script src="./ln-gamegrid.js"></script>'
-              if anchor in html:
-                  html = html.replace(anchor, '  ' + tag + '\n' + anchor, 1)
-              else:
-                  html = html.replace('</body>', '  ' + tag + '\n</body>', 1)
-              p.write_text(html, encoding='utf-8')
-          print('Tebak Daerah: modul dan pemanggilannya siap di www/')
-          PY
 
       - name: Siapkan proyek Android
         env:
