@@ -1,0 +1,77 @@
+package com.lnmusic.app;
+
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import org.json.JSONException;
+
+/**
+ * Jembatan antara login native (LoginActivity) dan web (ln-auth.js).
+ *  - getSession(): web mengambil sesi Supabase yang disimpan login native, lalu menaruhnya di localStorage
+ *    (kunci sb-<ref>-auth-token) supaya LNChat dan semua fitur web langsung terbaca masuk.
+ *  - logout(): hapus sesi native dan kembali ke layar login native.
+ */
+@CapacitorPlugin(name = "NativeAuth")
+public class NativeAuthPlugin extends Plugin {
+  private static final String PREF = "ln_native_auth";
+
+  private static SharedPreferences sp(Context c) { return c.getSharedPreferences(PREF, Context.MODE_PRIVATE); }
+
+  public static boolean hasSession(Context c) {
+    String s = sp(c).getString("session", null);
+    return s != null && s.length() > 20;
+  }
+
+  public static void save(Context c, String url, String key, String sessionJson) {
+    sp(c).edit().putString("cfg_url", url).putString("cfg_key", key).putString("session", sessionJson).apply();
+  }
+
+  public static void saveCfg(Context c, String url, String key) {
+    sp(c).edit().putString("cfg_url", url).putString("cfg_key", key).apply();
+  }
+
+  /** @return {url, key} atau null kalau belum pernah tersimpan */
+  public static String[] loadCfg(Context c) {
+    String u = sp(c).getString("cfg_url", null), k = sp(c).getString("cfg_key", null);
+    return (u != null && k != null) ? new String[] { u, k } : null;
+  }
+
+  public static void clear(Context c) { sp(c).edit().remove("session").apply(); }
+
+  @PluginMethod
+  public void getSession(PluginCall call) {
+    JSObject r = new JSObject();
+    try {
+      String s = sp(getContext()).getString("session", null);
+      String[] cfg = loadCfg(getContext());
+      if (s != null && cfg != null) {
+        r.put("session", new JSObject(s));
+        JSObject c = new JSObject();
+        c.put("url", cfg[0]);
+        c.put("key", cfg[1]);
+        r.put("cfg", c);
+      }
+    } catch (JSONException e) { /* kembalikan objek kosong: web yang memutuskan */ }
+    call.resolve(r);
+  }
+
+  @PluginMethod
+  public void logout(final PluginCall call) {
+    clear(getContext());
+    final Intent i = new Intent(getContext(), LoginActivity.class);
+    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+    i.putExtra(LoginActivity.EXTRA_LOGGED_OUT, true);
+    getActivity().runOnUiThread(new Runnable() {
+      @Override public void run() {
+        getContext().startActivity(i);
+        getActivity().finish();
+      }
+    });
+    call.resolve();
+  }
+}
