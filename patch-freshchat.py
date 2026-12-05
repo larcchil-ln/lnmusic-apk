@@ -11,6 +11,8 @@ Sekarang:
 
 Jalankan di GitHub Actions, di folder project, SETELAH patch-nativelogin.py dan SEBELUM minify:
     python3 ../patch-freshchat.py .
+Sapaan: LoginActivity menyimpan "Welcome back\\nNama" (atau "Welcome" untuk akun baru) lewat LnFresh.greet(),
+lalu penutup ini menampilkannya supaya layar tunggu tidak kosong.
 Aman dijalankan berulang (ditandai id elemen)."""
 import pathlib
 import sys
@@ -30,13 +32,35 @@ html.ln-fresh-out::before{opacity:0;transition:opacity .45s ease;pointer-events:
   try { fresh = !!(window.LnFresh && window.LnFresh.take()); } catch (e) {}
   if (!fresh) return;
   window.__lnFresh = 1;
-  var d = document.documentElement, t0 = Date.now(), shownAt = 0, loaded = false, iv = 0;
+  var d = document.documentElement, t0 = Date.now(), shownAt = 0, loaded = false, iv = 0, gEl = null;
   d.classList.add('ln-fresh');
+  // sapaan "Welcome (nama)" / "Welcome back (nama)" dari login native, tampil di atas penutup sampai Chat siap
+  try {
+    var g = String((window.LnFresh && window.LnFresh.greet && window.LnFresh.greet()) || '');
+    if (g) {
+      var k = g.indexOf('\n'), head = k < 0 ? g : g.slice(0, k), nm = k < 0 ? '' : g.slice(k + 1);
+      gEl = document.createElement('div');
+      gEl.id = 'ln-fresh-greet';
+      gEl.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147483601;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 28px;text-align:center;pointer-events:none;font-family:sans-serif;transition:opacity .45s ease';
+      var h1 = document.createElement('div');
+      h1.textContent = head;
+      h1.style.cssText = 'font-size:18px;line-height:1.2;color:#A9BCB0;margin-bottom:8px';
+      gEl.appendChild(h1);
+      if (nm) {
+        var h2 = document.createElement('div');
+        h2.textContent = nm;
+        h2.style.cssText = 'font-size:30px;line-height:1.2;font-weight:700;color:#fff;letter-spacing:-0.02em;max-width:100%;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:break-word';
+        gEl.appendChild(h2);
+      }
+      d.appendChild(gEl);
+    }
+  } catch (e) {}
   function hasTok() { try { for (var i = 0; i < localStorage.length; i++) { if (/^sb-.+-auth-token$/.test(localStorage.key(i))) return true; } } catch (e) {} return false; }
   function end() {
     clearInterval(iv);
     d.classList.remove('ln-fresh'); d.classList.add('ln-fresh-out');
-    setTimeout(function () { d.classList.remove('ln-fresh-out'); }, 600);
+    if (gEl) { gEl.style.opacity = '0'; }
+    setTimeout(function () { d.classList.remove('ln-fresh-out'); if (gEl && gEl.parentNode) gEl.parentNode.removeChild(gEl); }, 600);
   }
   iv = setInterval(function () {
     var age = Date.now() - t0;
