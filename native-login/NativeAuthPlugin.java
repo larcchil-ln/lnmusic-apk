@@ -46,6 +46,23 @@ public class NativeAuthPlugin extends Plugin {
 
   public static void clear(Context c) { sp(c).edit().remove("session").apply(); }
 
+  /** Jembatan sinkron untuk web: LnFresh.take() -> true sekali sesudah login/daftar (dibaca sebelum halaman digambar). */
+  @Override
+  public void load() {
+    try {
+      final Context c = getContext();
+      getBridge().getWebView().addJavascriptInterface(new Object() {
+        @android.webkit.JavascriptInterface
+        public boolean take() {
+          SharedPreferences p = sp(c);
+          boolean f = p.getBoolean("fresh", false);
+          if (f) p.edit().remove("fresh").apply();
+          return f;
+        }
+      }, "LnFresh");
+    } catch (Exception e) { /* tanpa jembatan: jalur async getSession() tetap dipakai */ }
+  }
+
   @PluginMethod
   public void getSession(PluginCall call) {
     JSObject r = new JSObject();
