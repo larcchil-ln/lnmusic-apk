@@ -60,6 +60,8 @@ public class LnCallService extends Service {
   private AudioFocusRequest focusReq;
   private boolean spk = false, started = false;
   private NotificationCompat.Builder nbRef;
+  private String initText = "Panggilan suara berlangsung";
+  private boolean initChrono = true;
   private final Handler h = new Handler(Looper.getMainLooper());
 
   @Override public IBinder onBind(Intent i) { return null; }
@@ -77,6 +79,8 @@ public class LnCallService extends Service {
     String name = i == null ? null : i.getStringExtra("name");
     String avatar = i == null ? null : i.getStringExtra("avatar");
     if (name == null || name.length() == 0) name = "Panggilan";
+    String stt = i == null ? null : i.getStringExtra("status");
+    if (stt != null && stt.length() > 0) { initText = stt; initChrono = i.getBooleanExtra("chrono", false); }
     if (!begin(name, avatar)) { stopSelf(); }
     return START_NOT_STICKY;
   }
@@ -100,9 +104,9 @@ public class LnCallService extends Service {
       Intent hang = new Intent(c, LnCallService.class).setAction(ACT_HANG);
       PendingIntent pHang = PendingIntent.getService(c, 7012, hang, imm | PendingIntent.FLAG_UPDATE_CURRENT);
       NotificationCompat.Builder nb = new NotificationCompat.Builder(c, CH)
-        .setSmallIcon(icon).setContentTitle(name).setContentText("Panggilan suara berlangsung")
+        .setSmallIcon(icon).setContentTitle(name).setContentText(initText)
         .setOngoing(true).setOnlyAlertOnce(true).setCategory(NotificationCompat.CATEGORY_CALL)
-        .setUsesChronometer(true).setWhen(System.currentTimeMillis())
+        .setUsesChronometer(initChrono).setShowWhen(initChrono).setWhen(System.currentTimeMillis())
         .setPriority(NotificationCompat.PRIORITY_LOW).setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
         .setContentIntent(pOpen).addAction(decl, "Akhiri", pHang);
       Notification n = nb.build();
@@ -149,6 +153,20 @@ public class LnCallService extends Service {
         });
       }
     }).start();
+  }
+
+  /** Ubah teks notifikasi panggilan (Memanggil / Berdering / berlangsung). chrono=true: timer mulai dari saat ini. */
+  void setStatus(final String text, final boolean chrono) {
+    h.post(new Runnable() {
+      public void run() {
+        if (!started || nbRef == null) return;
+        try {
+          nbRef.setContentText(text).setUsesChronometer(chrono).setShowWhen(chrono).setWhen(System.currentTimeMillis());
+          NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+          if (nm != null) nm.notify(ID, nbRef.build());
+        } catch (Throwable t) { }
+      }
+    });
   }
 
   private Bitmap fetchCircle(String u) {
@@ -324,11 +342,24 @@ public class LnCallPlugin extends Plugin {
       Context c = getContext();
       String name = call.getString("name", "Panggilan");
       String avatar = call.getString("avatar", "");
-      ContextCompat.startForegroundService(c, new Intent(c, LnCallService.class).putExtra("name", name).putExtra("avatar", avatar == null ? "" : avatar));
+      String status = call.getString("status", "");
+      Boolean chrono = call.getBoolean("chrono", false);
+      Intent it = new Intent(c, LnCallService.class).putExtra("name", name).putExtra("avatar", avatar == null ? "" : avatar);
+      if (status != null && status.length() > 0) it.putExtra("status", status).putExtra("chrono", chrono != null && chrono);
+      ContextCompat.startForegroundService(c, it);
       call.resolve();
     } catch (Throwable t) {
       call.reject("start gagal");
     }
+  }
+
+  @PluginMethod
+  public void setStatus(PluginCall call) {
+    LnCallService s = LnCallService.inst;
+    String text = call.getString("text", "");
+    Boolean chrono = call.getBoolean("chrono", false);
+    if (s != null && text != null && text.length() > 0) s.setStatus(text, chrono != null && chrono);
+    call.resolve();
   }
 
   @PluginMethod
