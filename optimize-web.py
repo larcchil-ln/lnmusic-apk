@@ -145,10 +145,12 @@ def patch_html(ok):
     print("Patch index.html:")
 
     if "tailwind" in ok:
+        html = re.sub(r'[ \t]*<link[^>]*href="https://cdn\.tailwindcss\.com/?"[^>]*>\s*?\n', "", html)
         html = sub_once(html, r'[ \t]*<script src="https://cdn\.tailwindcss\.com[^"]*"></script>\s*?\n', "", "hapus Tailwind CDN")
         # Taruh di akhir <head> supaya urutan cascade sama seperti CDN (CDN menyisipkan <style> paling akhir).
         html = sub_once(html, r"</head>", '  <link rel="stylesheet" href="./tailwind.css" />\n</head>', "pasang tailwind.css")
     if "lucide" in ok:
+        html = re.sub(r'[ \t]*<link[^>]*href="https://unpkg\.com/?"[^>]*>\s*?\n', "", html)
         html = sub_once(html, r'<script src="https://unpkg\.com/lucide@[^"]*"></script>',
                         '<script src="./vendor/lucide.min.js"></script>', "Lucide lokal")
     if "peerjs" in ok:
@@ -159,6 +161,7 @@ def patch_html(ok):
         html = sub_once(html, r'<link[^>]*href="https://fonts\.googleapis\.com/css2[^"]*"[^>]*>',
                         '<link rel="stylesheet" href="./fonts.css" />', "font lokal")
         html = re.sub(r'[ \t]*<link[^>]*rel="preconnect"[^>]*fonts\.g[^>]*>\s*?\n', "", html)
+        html = re.sub(r'[ \t]*<noscript>\s*<link[^>]*fonts\.googleapis\.com[^>]*>\s*</noscript>\s*?\n', "", html)
 
     if html != orig:
         INDEX.write_text(html, encoding="utf-8")
