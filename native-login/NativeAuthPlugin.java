@@ -31,6 +31,9 @@ public class NativeAuthPlugin extends Plugin {
     sp(c).edit().putString("cfg_url", url).putString("cfg_key", key).putString("session", sessionJson).apply();
   }
 
+  /** Dipanggil LoginActivity setelah login/daftar berhasil: web membuka tab Chat sekali, lalu penanda dihapus. */
+  public static void markFresh(Context c) { sp(c).edit().putBoolean("fresh", true).apply(); }
+
   public static void saveCfg(Context c, String url, String key) {
     sp(c).edit().putString("cfg_url", url).putString("cfg_key", key).apply();
   }
@@ -55,6 +58,10 @@ public class NativeAuthPlugin extends Plugin {
         c.put("url", cfg[0]);
         c.put("key", cfg[1]);
         r.put("cfg", c);
+        if (sp(getContext()).getBoolean("fresh", false)) {
+          r.put("fresh", true);
+          sp(getContext()).edit().remove("fresh").apply();
+        }
       }
     } catch (JSONException e) { /* kembalikan objek kosong: web yang memutuskan */ }
     call.resolve(r);

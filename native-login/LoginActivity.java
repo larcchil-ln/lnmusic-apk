@@ -223,6 +223,7 @@ public class LoginActivity extends Activity {
     card.setOrientation(LinearLayout.VERTICAL);
     card.setPadding(dp(8), dp(8), dp(8), dp(8));
     card.setClipChildren(false);
+    card.setClipToPadding(false);   // tanpa ini kolom yang membesar saat fokus terpotong di tepi padding
     content.setClipChildren(false);
     FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(cardW, -2, Gravity.CENTER);
     content.addView(card, clp);
@@ -822,6 +823,7 @@ public class LoginActivity extends Activity {
   private void onAuthed(Cfg c, JSONObject session) throws Exception {
     if (!session.has("expires_at") && session.has("expires_in")) session.put("expires_at", System.currentTimeMillis() / 1000L + session.optLong("expires_in", 3600));
     NativeAuthPlugin.save(this, c.url, c.key, session.toString());
+    NativeAuthPlugin.markFresh(this);
     ui.post(new Runnable() {
       @Override public void run() {
         if (dead) return;
