@@ -115,6 +115,38 @@ jobs:
             echo "::warning::Secret KEYSTORE_BASE64 belum dibuat. APK memakai kunci acak GitHub, jadi TIDAK bisa menimpa APK lama (harus uninstall dulu)."
           fi
 
+      - name: Siapkan mirror Maven (hindari error 429 dari Maven Central)
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/ln-mirror.gradle <<'EOF'
+          // Maven Central sering membalas 429 (Too Many Requests) ke IP GitHub Actions.
+          // Semua repo Maven Central dialihkan ke mirror Google. Matikan dengan LN_NO_MIRROR=1.
+          if (!System.getenv('LN_NO_MIRROR')) {
+            def MIRROR = 'https://maven-central.storage-download.googleapis.com/maven2/'
+            def mirrorize = { repos ->
+              repos.all { repo ->
+                if (repo instanceof MavenArtifactRepository) {
+                  def u = repo.url.toString()
+                  if (u.startsWith('https://repo.maven.apache.org/maven2') || u.startsWith('https://repo1.maven.org/maven2')) {
+                    repo.url = MIRROR
+                  }
+                }
+              }
+            }
+            settingsEvaluated { s -> mirrorize(s.pluginManagement.repositories) }
+            allprojects {
+              mirrorize(buildscript.repositories)
+              mirrorize(repositories)
+            }
+          }
+          EOF
+          cat >> ~/.gradle/gradle.properties <<'EOF'
+          systemProp.org.gradle.internal.http.connectionTimeout=60000
+          systemProp.org.gradle.internal.http.socketTimeout=120000
+          systemProp.org.gradle.internal.repository.max.retries=6
+          systemProp.org.gradle.internal.repository.initial.backoff=2000
+          EOF
+
       - name: Build APK debug
         working-directory: project/android
         env:
@@ -122,7 +154,15 @@ jobs:
           KS_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon --stacktrace
+          # Percobaan 1-2 pakai mirror Google, percobaan 3 langsung ke Maven Central.
+          for i in 1 2 3; do
+            if [ "$i" = "3" ]; then export LN_NO_MIRROR=1; fi
+            echo "=== Build percobaan $i ==="
+            if ./gradlew assembleDebug --no-daemon --stacktrace; then exit 0; fi
+            echo "::warning::Build percobaan $i gagal, mencoba lagi..."
+            sleep $((i * 20))
+          done
+          exit 1
 
       - uses: actions/upload-artifact@v4
         with:
