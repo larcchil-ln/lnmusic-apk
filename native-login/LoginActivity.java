@@ -96,6 +96,10 @@ public class LoginActivity extends Activity {
   private ProgressBar spinner;
   private LinearLayout btnBusy;
   private Field fName, fUser, fMail, fPass;
+  private FrameLayout landing;
+  private LinearLayout landBottom;
+  private TextView landTag;
+  private boolean onLanding = true;
 
   // ======================================================= siklus hidup
   @Override
@@ -120,8 +124,8 @@ public class LoginActivity extends Activity {
 
     setContentView(buildUi());
     setMode(false, true);
-    if (getIntent() != null && getIntent().getBooleanExtra(EXTRA_LOGGED_OUT, false)) say("Kamu sudah keluar.", true);
-    enter();
+    if (getIntent() != null && getIntent().getBooleanExtra(EXTRA_LOGGED_OUT, false)) landTag.setText("Kamu sudah keluar.");
+    showLanding(true);
   }
 
   @Override
@@ -303,6 +307,9 @@ public class LoginActivity extends Activity {
     fUser.et.addTextChangedListener(new SimpleWatcher() { @Override public void after() { live(true); } });
     fName.et.addTextChangedListener(new SimpleWatcher() { @Override public void after() { live(false); } });
 
+    root.addView(buildLanding(), new FrameLayout.LayoutParams(-1, -1));
+    scroll.setVisibility(View.GONE);
+
     // sisipan jendela: poni, bilah sistem, dan keyboard (ikut beranimasi halus)
     ViewCompat.setOnApplyWindowInsetsListener(root, new androidx.core.view.OnApplyWindowInsetsListener() {
       @Override public WindowInsetsCompat onApplyWindowInsets(View v, WindowInsetsCompat in) { applyInsets(in); return in; }
@@ -318,6 +325,7 @@ public class LoginActivity extends Activity {
     Insets ime = in.getInsets(WindowInsetsCompat.Type.ime());
     int p = dp(20);
     scroll.setPadding(sb.left + p, sb.top + p, sb.right + p, Math.max(sb.bottom, ime.bottom) + p);
+    if (landing != null) landing.setPadding(sb.left + p, sb.top + p, sb.right + p, sb.bottom + p);
   }
 
   private View buildTabs() {
@@ -429,6 +437,100 @@ public class LoginActivity extends Activity {
     return p;
   }
 
+  // ======================================================= layar awal (Masuk / Daftar)
+  private View buildLanding() {
+    landing = new FrameLayout(this);
+    int w = Math.min(dp(400), getResources().getDisplayMetrics().widthPixels - dp(40));
+
+    LinearLayout center = new LinearLayout(this);
+    center.setOrientation(LinearLayout.VERTICAL);
+    center.setGravity(Gravity.CENTER_HORIZONTAL);
+    center.addView(new MarkView(this, 1.6f), lp(dp(96), dp(96), 0, 0, 0, dp(24)));
+    TextView name = text("LNMusic", 34, Color.WHITE, true);
+    name.setLetterSpacing(-0.02f);
+    center.addView(name, lp(-2, -2, 0, 0, 0, dp(8)));
+    landTag = text("Satu akun untuk musik, chat, dan semua fitur di app.", 15, SUBC, false);
+    landTag.setGravity(Gravity.CENTER);
+    landTag.setLineSpacing(0, 1.25f);
+    center.addView(landTag, lp(-2, -2, dp(24), 0, dp(24), 0));
+    FrameLayout.LayoutParams cl = new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER);
+    cl.bottomMargin = dp(120);
+    landing.addView(center, cl);
+
+    landBottom = new LinearLayout(this);
+    landBottom.setOrientation(LinearLayout.VERTICAL);
+    TextView in = pill("Masuk", true);
+    in.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openForm(false); } });
+    TextView up2 = pill("Daftar", false);
+    up2.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openForm(true); } });
+    landBottom.addView(in, lp(-1, dp(54), 0, 0, 0, dp(12)));
+    landBottom.addView(up2, lp(-1, dp(54), 0, 0, 0, 0));
+    TextView note = text("Akun yang sama otomatis dipakai di LNChat.", 12, 0xFF6F8177, false);
+    note.setGravity(Gravity.CENTER);
+    landBottom.addView(note, lp(-1, -2, 0, dp(18), 0, dp(8)));
+    landing.addView(landBottom, new FrameLayout.LayoutParams(w, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
+    return landing;
+  }
+
+  private TextView pill(String t, boolean primary) {
+    TextView b = text(t, 16, primary ? 0xFF04210F : Color.WHITE, true);
+    b.setGravity(Gravity.CENTER);
+    GradientDrawable g;
+    if (primary) {
+      g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[] { 0xFF2EE77A, 0xFF17A34A });
+    } else {
+      g = new GradientDrawable();
+      g.setColor(0x1AFFFFFF);
+      g.setStroke(Math.max(1, dp(1)), 0x33FFFFFF);
+    }
+    g.setCornerRadius(dp(27));
+    b.setBackground(g);
+    b.setClickable(true);
+    b.setFocusable(true);
+    b.setOnTouchListener(new View.OnTouchListener() {
+      @Override public boolean onTouch(View v, MotionEvent e) {
+        int a = e.getActionMasked();
+        if (a == MotionEvent.ACTION_DOWN) v.animate().scaleX(0.98f).scaleY(0.98f).setDuration(90).start();
+        else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) v.animate().scaleX(1f).scaleY(1f).setDuration(160).start();
+        return false;
+      }
+    });
+    return b;
+  }
+
+  private void showLanding(boolean first) {
+    onLanding = true;
+    landing.animate().cancel();
+    landing.setVisibility(View.VISIBLE);
+    landing.setAlpha(0f);
+    landing.setTranslationY(first ? dp(20) : -dp(16));
+    boolean rm = reduceMotion();
+    landing.animate().alpha(1f).translationY(0).setStartDelay(rm ? 0 : (first ? 80 : 120)).setDuration(rm ? 0 : (first ? 600 : 350)).setInterpolator(EASE).start();
+    if (!first) {
+      card.animate().cancel();
+      card.animate().alpha(0f).setStartDelay(0).setDuration(rm ? 0 : 180).setInterpolator(new android.view.animation.DecelerateInterpolator()).withEndAction(new Runnable() {
+        @Override public void run() { if (onLanding) scroll.setVisibility(View.GONE); }
+      }).start();
+    }
+  }
+
+  private void openForm(boolean toUp) {
+    onLanding = false;
+    setMode(toUp, true);
+    scroll.setVisibility(View.VISIBLE);
+    enter();
+    landing.animate().cancel();
+    landing.animate().alpha(0f).translationY(-dp(16)).setStartDelay(0).setDuration(reduceMotion() ? 0 : 250).setInterpolator(new android.view.animation.DecelerateInterpolator()).withEndAction(new Runnable() {
+      @Override public void run() { if (!onLanding) landing.setVisibility(View.GONE); }
+    }).start();
+  }
+
+  @Override
+  public void onBackPressed() {
+    if (!onLanding && !busy && landing != null) { hideKeyboard(); showLanding(false); return; }
+    super.onBackPressed();
+  }
+
   private void enter() {
     card.setAlpha(0f);
     card.setTranslationY(dp(28));
@@ -464,7 +566,7 @@ public class LoginActivity extends Activity {
     if (!init) fPass.et.setText("");
     tabs.requestLayout();
     if (!init) indicator.animate().translationX(up ? indicator.getWidth() : 0).setDuration(350).setInterpolator(EASE).start();
-    else indicator.setTranslationX(0);
+    else indicator.setTranslationX(up ? indicator.getWidth() : 0);
     ObjectAnimator.ofArgb(tabIn, "textColor", init ? MUTED : (up ? Color.WHITE : MUTED), up ? MUTED : Color.WHITE).setDuration(init ? 0 : 250).start();
     ObjectAnimator.ofArgb(tabUp, "textColor", init ? MUTED : (up ? MUTED : Color.WHITE), up ? Color.WHITE : MUTED).setDuration(init ? 0 : 250).start();
     swap(title, up ? "Buat akun LNMusic" : "Masuk ke LNMusic", init);
@@ -952,9 +1054,13 @@ public class LoginActivity extends Activity {
     private final long t0 = System.nanoTime();
     private final float d;
     private static final float[] PH = { -0.9f, -0.4f, -0.7f, -0.1f };
+    private final float k;
 
-    MarkView(Context c) {
+    MarkView(Context c) { this(c, 1f); }
+
+    MarkView(Context c, float scale) {
       super(c);
+      k = scale;
       d = c.getResources().getDisplayMetrics().density;
       b.setColor(0xFF04210F);
     }
@@ -967,12 +1073,12 @@ public class LoginActivity extends Activity {
       int w = getWidth(), h = getHeight();
       r.set(0, 0, w, h);
       cv.drawRoundRect(r, w * 0.317f, w * 0.317f, p);
-      float t = (System.nanoTime() - t0) / 1100f, bw = 6 * d, gap = 5 * d, total = 4 * bw + 3 * gap, x0 = (w - total) / 2f;
-      float area = h - 30 * d, base = h - 15 * d;
+      float t = (System.nanoTime() - t0) / 1100f, bw = 6 * d * k, gap = 5 * d * k, total = 4 * bw + 3 * gap, x0 = (w - total) / 2f;
+      float area = h - 30 * d * k, base = h - 15 * d * k;
       for (int i = 0; i < 4; i++) {
         float s = 0.3f + 0.7f * (0.5f + 0.5f * (float) Math.sin(2 * Math.PI * (t + PH[i])));
         float x = x0 + i * (bw + gap);
-        cv.drawRoundRect(x, base - area * s, x + bw, base, 3 * d, 3 * d, b);
+        cv.drawRoundRect(x, base - area * s, x + bw, base, 3 * d * k, 3 * d * k, b);
       }
       postInvalidateOnAnimation();
     }
