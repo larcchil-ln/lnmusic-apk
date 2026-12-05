@@ -81,7 +81,7 @@ if ".LoginActivity" not in t:
     login = (
         '        <activity android:name=".LoginActivity"\n'
         '            android:exported="true"\n'
-        '            android:theme="@style/AppTheme.NoActionBarLaunch"\n'
+        '            android:theme="@style/AppTheme.NoActionBar"\n'
         '            android:screenOrientation="portrait"\n'
         '            android:windowSoftInputMode="adjustResize"\n'
         '            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode">\n'
