@@ -6,7 +6,8 @@ tidak terhapus dan LoginActivity tidak dibuka, jadi yang muncul malah layar Masu
 
 Patch ini (hanya salinan di dalam APK):
   1. chat.html: Keluar di profil LNChat -> tutup layar dengan penutup gelap-hijau, signOut lokal,
-     hapus token sb-*, lalu NativeAuth.logout() (hapus sesi native + buka layar login native).
+     hapus token sb-*, lalu logout native lewat halaman utama (window.parent.lnNativeLogout, dipasang di
+     index.html). Kalau gagal/lebih dari 4 detik, penutup dilepas dan muncul pesan "Gagal keluar: ...".
   2. ln-auth.js: doLogout() (Keluar dari sheet akun) tidak lagi memuat ulang iframe chat di APK
      (itu yang sempat memunculkan layar login LNChat sesaat) dan memasang penutup yang sama.
 
@@ -24,18 +25,26 @@ COVER_CSS = "position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147483647;bac
 
 # ---------- 1) chat.html ----------
 CHAT_JS = r'''<script id="ln-apk-signout">window.lnApkSignOut=async function(){
-  var NA = lnPlug('NativeAuth');
-  if (!NA) return false;
+  var call = null, P = null;
+  try { P = window.parent !== window ? window.parent : null; } catch (e) {}
+  if (P && typeof P.lnNativeLogout === 'function') call = function () { return P.lnNativeLogout(); };   // lewat halaman utama (jalur yang sama dengan login native)
+  else { var NA = lnPlug('NativeAuth'); if (NA) call = function () { return Promise.resolve(NA.logout()); }; }
+  if (!call) return false;
   var cv = null;
   try { cv = document.createElement('div'); cv.style.cssText = ''' + "'" + COVER_CSS + "'" + r'''; document.documentElement.appendChild(cv); } catch (e) {}
-  try { await sb.auth.signOut({ scope: 'local' }); } catch (e) {}
+  function drop() { if (cv && cv.parentNode) cv.parentNode.removeChild(cv); }
+  try { await Promise.race([sb.auth.signOut({ scope: 'local' }), new Promise(function (ok) { setTimeout(ok, 3000); })]); } catch (e) {}
   try { Object.keys(localStorage).forEach(function (k) { if (/^sb-.+-auth-token(-code-verifier)?$/.test(k)) localStorage.removeItem(k); }); } catch (e) {}
   try {
-    var r = NA.logout();
-    if (r && r.catch) r.catch(function () { if (cv && cv.parentNode) cv.parentNode.removeChild(cv); });
-  } catch (e) { if (cv && cv.parentNode) cv.parentNode.removeChild(cv); return false; }
+    await Promise.race([call(), new Promise(function (_, no) { setTimeout(function () { no(new Error('waktu habis')); }, 4000); })]);
+  } catch (e) {
+    drop();
+    try { toast('Gagal keluar: ' + String((e && e.message) || e).slice(0, 60)); } catch (x) {}
+  }
   return true;
 };</script>
+'''
+IDX_JS = r'''<script id="ln-native-logout">window.lnNativeLogout=function(){var NA=null;try{NA=window.Capacitor&&Capacitor.Plugins&&Capacitor.Plugins.NativeAuth}catch(e){}if(!NA)return Promise.reject(new Error('NativeAuth tidak tersedia'));try{return Promise.resolve(NA.logout())}catch(e){return Promise.reject(e)}};</script>
 '''
 OLD_OUT = "try{await pushUnreg()}catch(e){}sb.auth.signOut()};"
 NEW_OUT = "try{await pushUnreg()}catch(e){}if(window.lnApkSignOut&&await window.lnApkSignOut())return;sb.auth.signOut()};"
@@ -57,6 +66,20 @@ if chat.exists():
             print("patch-nativelogout: Keluar di profil LNChat kembali ke login native")
 else:
     print("::warning::patch-nativelogout: www/chat.html tidak ada")
+
+# ---------- 1b) index.html: jembatan logout untuk iframe chat ----------
+index = root / "www" / "index.html"
+if index.exists():
+    t = index.read_text(encoding="utf-8")
+    if "ln-native-logout" not in t:
+        k2 = t.rfind("</body>")
+        if k2 >= 0:
+            index.write_text(t[:k2] + IDX_JS + t[k2:], encoding="utf-8")
+            print("patch-nativelogout: jembatan lnNativeLogout dipasang di index.html")
+        else:
+            print("::warning::patch-nativelogout: </body> tidak ditemukan di index.html")
+else:
+    print("::warning::patch-nativelogout: www/index.html tidak ada")
 
 # ---------- 2) ln-auth.js ----------
 if auth.exists():
