@@ -52,7 +52,9 @@ html.ln-fresh-out::before{opacity:0;transition:opacity .45s ease;pointer-events:
         h2.style.cssText = 'font-size:30px;line-height:1.2;font-weight:700;color:#fff;letter-spacing:-0.02em;max-width:100%;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:break-word';
         gEl.appendChild(h2);
       }
+      gEl.style.opacity = '0';
       d.appendChild(gEl);
+      requestAnimationFrame(function () { requestAnimationFrame(function () { if (gEl && !d.classList.contains('ln-fresh-out')) gEl.style.opacity = '1'; }); });
     }
   } catch (e) {}
   function hasTok() { try { for (var i = 0; i < localStorage.length; i++) { if (/^sb-.+-auth-token$/.test(localStorage.key(i))) return true; } } catch (e) {} return false; }
