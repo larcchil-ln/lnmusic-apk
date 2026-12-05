@@ -47,6 +47,16 @@ for name in ("LoginActivity.java", "NativeAuthPlugin.java"):
     shutil.copy(src / name, java_dir / name)
 print("patch-nativelogin: LoginActivity + NativeAuthPlugin disalin")
 
+# logo LNMusic asli untuk layar login native (cadangan: tanda equalizer bila file tidak ada)
+logo_src = root / "www/icons/splash-logo.png"
+res_dir = root / "android/app/src/main/res/drawable-nodpi"
+if logo_src.exists():
+    res_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copy(logo_src, res_dir / "ln_login_logo.png")
+    print("patch-nativelogin: logo ln_login_logo.png disalin")
+else:
+    print("::warning::patch-nativelogin: www/icons/splash-logo.png tidak ada, login memakai tanda cadangan")
+
 # ---------- 2) MainActivity ----------
 if not main_java.exists():
     die("MainActivity.java tidak ditemukan (jalankan setelah android-overlay/apply.py)")
