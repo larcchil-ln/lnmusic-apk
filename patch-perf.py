@@ -8,8 +8,11 @@
    di antrean lalu diputar ulang begitu skripnya siap, jadi undangan tidak hilang.
 
 2) Kurangi efek blur yang mahal di GPU.
-   - Bar yang selalu terlihat dan menutupi konten yang di-scroll (nav bawah, app bar, mini player):
-     blur 18-22px -> 8px.
+   - Nav bawah, app bar & mini player (tampilan APK "melayang") dibuat SOLID tanpa blur sama sekali.
+     Blur pada bar yang menempel di atas konten yang di-scroll dihitung ulang tiap frame di WebView,
+     itu yang membuat ketuk tab & scroll terasa tertunda / tidak seperti native.
+   - Animasi fade pindah tab (.ln-tab-in) dimatikan di APK: tab langsung tampil.
+   - Beranda (ln-float.js) tidak lagi dibangun ulang total tiap kali kembali ke tab Beranda.
    - Panel/dock panggilan: 24px -> 10px.
    - Gambar latar sampul yang di-blur besar (64/38/30/26/22px): radius dipangkas sekitar setengah.
    Kartu .glass di tampilan baru sudah tanpa blur dari CSS aslinya, jadi tidak disentuh.
@@ -97,13 +100,24 @@ if "ln-lazy-games" not in h:
 # ---------------------------------------------------------------- 2) kurangi blur
 # :root:root:root menaikkan spesifisitas supaya menang atas aturan !important milik CSS asli.
 CSS = r'''<style id="ln-perf-css">
-/* bar yang selalu terlihat di atas konten yang di-scroll: blur ringan */
-:root:root:root #ln-mnav,
-:root:root:root #ln-appbar,
-:root:root:root #ln-mini,
+/* bar yang selalu terlihat di atas konten yang di-scroll: TANPA blur di APK (solid), supaya ketuk & scroll mulus */
 :root:root:root #ln-top,
-:root:root:root .ln-offline-player,
-:root:root:root .lf-pill.ghost{-webkit-backdrop-filter:blur(8px)!important;backdrop-filter:blur(8px)!important}
+:root:root:root .ln-offline-player{-webkit-backdrop-filter:blur(8px)!important;backdrop-filter:blur(8px)!important}
+:root:root:root.ln-android #ln-mnav,
+:root:root:root.ln-android #ln-appbar,
+:root:root:root.ln-android #ln-mini,
+:root:root:root.ln-android .ln-offline-player,
+:root:root:root.ln-android .lf-pill.ghost,
+:root:root:root.ln-android .lf-count{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+:root:root:root.ln-android #ln-mnav{background:#0a110d!important}
+:root:root:root.ln-android #ln-appbar{background:#0b130e!important}
+:root:root:root.ln-android #ln-mini{background:#0e1812!important}
+:root:root:root.ln-android .lf-pill.ghost{background:rgba(40,52,45,.95)!important}
+:root:root:root.ln-android .lf-count{background:rgba(0,0,0,.7)!important}
+/* pindah tab: tampil seketika (fade 140ms terasa seperti jeda) */
+:root:root:root.ln-android .ln-tab-in{animation:none!important}
+/* ketuk nav: respons langsung, tanpa sorotan/tunda bawaan WebView */
+:root:root:root.ln-android #ln-mnav .mnav{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 /* panel/dock panggilan: hanya tampil saat dipakai */
 :root:root:root .vc-dock,
 :root:root:root #vc-emote-bar,
@@ -125,6 +139,28 @@ if "ln-perf-css" not in h:
         print("patch-perf: CSS pengurang blur dipasang")
     else:
         print("::warning::patch-perf: </head> tidak ditemukan, CSS blur dilewati")
+
+
+# ---------------------------------------------------------------- 3) beranda tidak dibangun ulang tiap pindah tab
+# ln-float.js memanggil render(true) 30 ms setelah SETIAP kembali ke Beranda: seluruh innerHTML beranda
+# (hero, rak Mix, daftar library + puluhan gambar) dibuang & dibuat ulang tepat saat animasi pindah tab.
+# render(false) sudah punya 'sig' (hanya render ulang kalau data berubah); status mode-cari ditambahkan ke sig.
+fl = root / "www" / "ln-float.js"
+if fl.exists():
+    f = fl.read_text(encoding="utf-8")
+    A = "if (tab === 'online') setTimeout(function () { render(true); }, 30);"
+    B = "var sig = [hl.map("
+    if "/*ln-perf*/" in f:
+        print("patch-perf: ln-float.js sudah dipatch")
+    elif A in f and B in f:
+        f = f.replace(A, "if (tab === 'online') setTimeout(function () { render(false); }, 0); /*ln-perf*/")
+        f = f.replace(B, "var sig = [H.classList.contains('lf-search') ? 's' : '', hl.map(", 1)
+        fl.write_text(f, encoding="utf-8")
+        print("patch-perf: ln-float.js -> render ulang beranda hanya jika data berubah")
+    else:
+        print("::warning::patch-perf: pola ln-float.js tidak ditemukan, dilewati (markup berubah?)")
+else:
+    print("::warning::patch-perf: www/ln-float.js tidak ada, dilewati")
 
 if h != index.read_text(encoding="utf-8"):
     index.write_text(h, encoding="utf-8")
