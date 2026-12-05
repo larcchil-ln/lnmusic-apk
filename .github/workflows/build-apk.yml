@@ -78,6 +78,7 @@ jobs:
           python3 ../patch-splash.py .
           python3 ../patch-startup.py .
           python3 ../patch-perf.py .
+          python3 ../patch-offline-cache.py .
           npm install --no-save --no-audit --no-fund --silent --prefix /tmp/esb esbuild@0.24.0 || echo '::warning::esbuild gagal dipasang, minify dilewati'
           python3 ../minify-www.py . /tmp/esb/node_modules/.bin/esbuild
           npx cap sync android
