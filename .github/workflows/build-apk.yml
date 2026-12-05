@@ -77,6 +77,7 @@ jobs:
           python3 ../patch-notif.py .
           python3 ../patch-splash.py .
           python3 ../patch-startup.py .
+          python3 ../patch-skipwelcome.py .
           python3 ../patch-nativelogin.py .
           python3 ../patch-perf.py .
           python3 ../patch-offline-cache.py .
