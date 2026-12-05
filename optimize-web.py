@@ -174,11 +174,15 @@ def patch_chat(ok):
     chat = WWW / "chat.html"
     if not chat.exists():
         return []
-    if "supabase" not in ok:
-        return re.findall(r'src="(https://cdn\.jsdelivr\.net/npm/@supabase[^"]*)"', chat.read_text(encoding="utf-8"))
     html = chat.read_text(encoding="utf-8")
-    html = sub_once(html, r'<script src="https://cdn\.jsdelivr\.net/npm/@supabase/supabase-js@[^"]*"></script>',
-                    '<script src="./vendor/supabase.js"></script>', "supabase-js lokal (chat.html)")
+    if "fonts" in ok:
+        # Stylesheet Google Fonts di <head> memblokir render chat sampai selesai/gagal -> layar kosong saat internet lambat
+        html = sub_once(html, r'<link[^>]*href="https://fonts\.googleapis\.com/css2[^"]*"[^>]*>',
+                        '<link rel="stylesheet" href="./fonts.css">', "font lokal (chat.html)")
+        html = re.sub(r'<link[^>]*rel="preconnect"[^>]*fonts\.g[^>]*>', "", html)
+    if "supabase" in ok:
+        html = sub_once(html, r'<script src="https://cdn\.jsdelivr\.net/npm/@supabase/supabase-js@[^"]*"></script>',
+                        '<script src="./vendor/supabase.js"></script>', "supabase-js lokal (chat.html)")
     chat.write_text(html, encoding="utf-8")
     return re.findall(r'src="(https://cdn\.jsdelivr\.net/npm/@supabase[^"]*)"', html)
 
@@ -190,7 +194,7 @@ def main():
         sys.exit(1)
     if "--html-only" in sys.argv:  # untuk tes lokal tanpa npm
         patch_html({"tailwind", "lucide", "peerjs", "fonts"})
-        patch_chat({"supabase"})
+        patch_chat({"supabase", "fonts"})
         return
     with tempfile.TemporaryDirectory() as t:
         try:
