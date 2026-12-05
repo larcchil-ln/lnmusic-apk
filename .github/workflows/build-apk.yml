@@ -80,6 +80,7 @@ jobs:
           python3 ../patch-skipwelcome.py .
           python3 ../patch-nativelogin.py .
           python3 ../patch-chatnative.py .
+          python3 ../patch-freshchat.py .
           python3 ../patch-perf.py .
           python3 ../patch-offline-cache.py .
           npm install --no-save --no-audit --no-fund --silent --prefix /tmp/esb esbuild@0.24.0 || echo '::warning::esbuild gagal dipasang, minify dilewati'
