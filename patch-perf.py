@@ -17,6 +17,11 @@
    - Gambar latar sampul yang di-blur besar (64/38/30/26/22px): radius dipangkas sekitar setengah.
    Kartu .glass di tampilan baru sudah tanpa blur dari CSS aslinya, jadi tidak disentuh.
 
+4) Pindah tab terasa instan: ikon nav aktif seketika (tanpa transisi 200 ms), tanpa paksa-reflow & fade,
+   nav/mini player diberi layer sendiri.
+5) Mini player (#ln-mini) disembunyikan otomatis selama belum ada lagu yang dipilih; ruang bawah konten ikut mengecil.
+6) Wallpaper layar Video Call = call-bg.jpg (di samping skrip ini) -> www/ln-call-bg.jpg.
+
 Dijalankan di folder project, SEBELUM `npx cap sync android` dan sebelum minify:
     python3 ../patch-perf.py .
 Aman dijalankan berulang (ditandai id elemen)."""
@@ -109,7 +114,7 @@ CSS = r'''<style id="ln-perf-css">
 :root:root:root.ln-android .ln-offline-player,
 :root:root:root.ln-android .lf-pill.ghost,
 :root:root:root.ln-android .lf-count{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
-:root:root:root.ln-android #ln-mnav{background:#0a110d!important}
+:root:root:root.ln-android #ln-mnav{background:rgba(14,26,19,.66)!important;border-top-color:rgba(110,255,170,.14)!important}
 :root:root:root.ln-android #ln-appbar{background:#0b130e!important}
 :root:root:root.ln-android #ln-mini{background:#0e1812!important}
 :root:root:root.ln-android .lf-pill.ghost{background:rgba(40,52,45,.95)!important}
@@ -129,7 +134,22 @@ CSS = r'''<style id="ln-perf-css">
 :root:root:root .np-bg{filter:blur(16px) saturate(1.35) brightness(.62)!important}
 :root:root:root .ar-bg{filter:blur(14px) saturate(1.3) brightness(.7)!important}
 :root:root:root .lnh-art .bgi{filter:blur(14px) brightness(.75)!important}
+/* nav: status aktif langsung, tanpa transisi; layer sendiri supaya tidak ikut dilukis ulang saat scroll */
+:root:root:root.ln-android #ln-mnav .mnav,
+:root:root:root.ln-android #ln-mnav .mnav .ic{transition:none!important;animation:none!important}
+:root:root:root.ln-android #ln-mnav .mnav:active .ic{transform:scale(.9)!important}
+:root:root:root.ln-android #ln-mnav,
+:root:root:root.ln-android #ln-mini{will-change:transform}
+/* mini player: sembunyi selama belum ada lagu; ruang bawah konten menyesuaikan */
+:root:root:root.ln-nomini #ln-mini{display:none!important}
+:root:root:root.ln-android.ln-nomini main{padding-bottom:calc(var(--a-nav-h,64px) + 28px + env(safe-area-inset-bottom))!important}
+/* wallpaper Video Call: halaman tab Video Call & layar panggilan */
+:root:root:root #tab-videocall{position:relative;isolation:isolate}
+:root:root:root #tab-videocall::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:#000 url(./ln-call-bg.jpg) center/cover no-repeat}
+:root:root:root #vc{background:#000 url(./ln-call-bg.jpg) center/cover no-repeat!important}
+:root:root:root #vc-grid{background:transparent!important}
 </style>
+<script id="ln-mini-pre">document.documentElement.classList.add('ln-nomini')</script>
 '''
 
 if "ln-perf-css" not in h:
@@ -162,6 +182,58 @@ if fl.exists():
 else:
     print("::warning::patch-perf: www/ln-float.js tidak ada, dilewati")
 
+
+if h != index.read_text(encoding="utf-8"):
+    index.write_text(h, encoding="utf-8")   # simpan langkah 1-2 sebelum langkah berikutnya membaca ulang
+
+# ---------------------------------------------------------------- 4) ln-nav.js: tanpa paksa-reflow + fade tiap pindah tab
+nv = root / "www" / "ln-nav.js"
+if nv.exists():
+    f = nv.read_text(encoding="utf-8")
+    A = "el.classList.remove('ln-tab-in'); void el.offsetWidth; el.classList.add('ln-tab-in');"
+    if "/*ln-perf*/" in f:
+        pass
+    elif A in f:
+        nv.write_text(f.replace(A, "/*ln-perf*/"), encoding="utf-8")
+        print("patch-perf: ln-nav.js tanpa paksa-reflow saat pindah tab")
+    else:
+        print("::warning::patch-perf: pola ln-nav.js tidak ditemukan, dilewati")
+
+# ---------------------------------------------------------------- 5) mini player auto-hide
+h = index.read_text(encoding="utf-8")
+if "ln-mini-auto" not in h:
+    MINI = r"""<script id="ln-mini-auto">(function(){
+  var H = document.documentElement, last = null;
+  function has(){ try { return !!currentTrack; } catch (e) { return false; } }
+  function sync(){ var v = !has(); if (v === last) return; last = v; H.classList.toggle('ln-nomini', v); }
+  function hook(){ return window.lnWrapOnce && window.lnWrapOnce('playTrack', 'mini-auto', function(o){
+    return function(){ var r = o.apply(this, arguments); sync(); return r; }; }); }
+  function start(){
+    if (!hook()) { var n = 0, t = setInterval(function(){ if (hook() || ++n > 40) clearInterval(t); }, 250); }
+    sync();
+    if (window.lnPoll) window.lnPoll(sync, 500); else setInterval(sync, 800);
+  }
+  if (document.readyState === 'complete') start(); else window.addEventListener('load', start);
+})();</script>
+"""
+    k = h.rfind("</body>")
+    if k >= 0:
+        h = h[:k] + MINI + h[k:]
+        index.write_text(h, encoding="utf-8")
+        print("patch-perf: mini player auto-hide dipasang")
+    else:
+        print("::warning::patch-perf: </body> tidak ditemukan, auto-hide mini dilewati")
+
+# ---------------------------------------------------------------- 6) wallpaper Video Call
+import shutil
+bg = pathlib.Path(__file__).resolve().parent / "call-bg.jpg"
+if bg.exists():
+    shutil.copyfile(bg, root / "www" / "ln-call-bg.jpg")
+    print("patch-perf: wallpaper call disalin (%d KB)" % (bg.stat().st_size // 1024))
+else:
+    print("::warning::patch-perf: call-bg.jpg tidak ada di repo, wallpaper call dilewati")
+
+h = index.read_text(encoding="utf-8")
 if h != index.read_text(encoding="utf-8"):
     index.write_text(h, encoding="utf-8")
 print("patch-perf: index.html %d -> %d byte" % (n0, len(h)))
