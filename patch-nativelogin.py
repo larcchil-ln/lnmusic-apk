@@ -125,12 +125,25 @@ HELPERS = r'''  // ---- login native (APK): sesi dari LoginActivity, gerbang web
       if (!localStorage.getItem(k)) localStorage.setItem(k, JSON.stringify(r.session));   // jangan timpa token yang sudah diperbarui
     } catch (e) {}
   }
+  function openChatOnce() {
+    var tries = 0;
+    (function go() {
+      try {
+        if (window.__userNav) return;   // pengguna sudah memilih tab sendiri
+        var t = document.getElementById('tab-chat');
+        if (typeof window.switchTab === 'function' && t) { if (t.classList.contains('hidden')) window.switchTab('chat'); if (++tries >= 3) return; }
+        else if (++tries >= 8) return;
+      } catch (e) { return; }
+      setTimeout(go, tries < 3 ? 700 : 400);
+    })();
+  }
   function nativeArm(NA) {
     var q = new URLSearchParams(location.search);
     if (q.get('room') || q.get('join') === '1') return;   // tamu dari link undangan room tidak perlu akun
     NA.getSession().then(function (r) {
       nativeInject(r);
-      if (!hasSession()) NA.logout();
+      if (!hasSession()) { NA.logout(); return; }
+      if (r && r.fresh) openChatOnce();   // baru login: langsung ke tab Chat
     }).catch(function () {
       if (hasSession()) return;
       webGate = true; build(); show(true);               // plugin bermasalah: pakai gerbang web lama
