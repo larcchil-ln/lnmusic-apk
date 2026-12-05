@@ -75,7 +75,7 @@ import java.util.concurrent.Executors;
 public class LoginActivity extends Activity {
   static final String EXTRA_LOGGED_OUT = "ln_logged_out";
   private static final String HOME = "https://lnmusic.web.id";
-  private static final int G = 0xFF22D36A, ERR = 0xFFFB7185, MUTED = 0xFF8DA196, SUBC = 0xFFA9BCB0, HINTC = 0xFF7F9187, LINE = 0x1FFFFFFF;
+  private static final int G = 0xFF22D36A, ERR = 0xFFFB7185, MUTED = 0xFF8DA196, SUBC = 0xFFA9BCB0, HINTC = 0xFF7F9187, LINE = 0x0022D36A, ACT = 0xFF04210F;
   private static final PathInterpolator EASE = new PathInterpolator(0.2f, 0.9f, 0.25f, 1f);
   private static final int ID_NAME = 0x4C4E0001, ID_USER = 0x4C4E0002, ID_MAIL = 0x4C4E0003, ID_PASS = 0x4C4E0004;
 
@@ -87,12 +87,16 @@ public class LoginActivity extends Activity {
   private int seqU, seqN;
   private Runnable timerU, timerN;
   private ValueAnimator expandAnim;
+  private View formLogo;
+  private long lastNudge;
+  private Runnable shineRun;
 
   private BgView bg;
   private ScrollView scroll;
   private FrameLayout content, tabs, btn;
   private LinearLayout card, upBox;
-  private TextView title, sub, tabIn, tabUp, msg, hintName, hintUser, btnLabel, btnBusyTxt, btnOk, eye;
+  private TextView title, tabIn, tabUp, msg, hintName, hintUser, btnLabel, btnBusyTxt, btnOk;
+  private EyeView eye;
   private View indicator;
   private ProgressBar spinner;
   private LinearLayout btnBusy;
@@ -217,29 +221,26 @@ public class LoginActivity extends Activity {
     final int cardW = Math.min(dp(400), getResources().getDisplayMetrics().widthPixels - dp(40));
     card = new LinearLayout(this);
     card.setOrientation(LinearLayout.VERTICAL);
-    card.setPadding(dp(24), dp(28), dp(24), dp(22));
-    GradientDrawable cb = round(0xA80E1612, dp(28));
-    cb.setStroke(Math.max(1, dp(1)), 0x17FFFFFF);
-    card.setBackground(cb);
+    card.setPadding(dp(8), dp(8), dp(8), dp(8));
+    card.setClipChildren(false);
+    content.setClipChildren(false);
     FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(cardW, -2, Gravity.CENTER);
     content.addView(card, clp);
 
     // logo
-    card.addView(logo(dp(56)), lp(dp(56), dp(56), 0, 0, 0, dp(18)));
+    formLogo = logo(dp(64));
+    card.addView(formLogo, lp(dp(64), dp(64), 0, 0, 0, dp(20)));
 
-    title = text("Masuk ke LNMusic", 26, Color.parseColor("#F4F4F6"), true);
-    title.setLetterSpacing(-0.02f);
-    card.addView(title, lp(-1, -2, 0, 0, 0, dp(6)));
-
-    sub = text("Satu akun untuk musik, chat, dan semua fitur di app.", 14, SUBC, false);
-    sub.setLineSpacing(0, 1.25f);
-    card.addView(sub, lp(-1, -2, 0, 0, 0, dp(20)));
+    title = text("Masuk", 34, Color.parseColor("#F4F4F6"), true);
+    title.setLetterSpacing(-0.03f);
+    card.addView(title, lp(-1, -2, 0, 0, 0, dp(22)));
 
     card.addView(buildTabs(), lp(-1, dp(48), 0, 0, 0, dp(18)));
 
     // kolom khusus Daftar (animasi buka/tutup)
     upBox = new LinearLayout(this);
     upBox.setOrientation(LinearLayout.VERTICAL);
+    upBox.setClipChildren(false);
     fName = new Field(this, "Nama tampilan", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS | InputType.TYPE_TEXT_VARIATION_PERSON_NAME, false);
     fName.et.setId(ID_NAME);
     fName.et.setFilters(new InputFilter[] { new InputFilter.LengthFilter(40) });
@@ -276,11 +277,10 @@ public class LoginActivity extends Activity {
         return false;
       }
     });
-    eye = text("Lihat", 13, G, true);
-    eye.setPadding(dp(12), dp(12), dp(16), dp(12));
+    eye = new EyeView(this);
     eye.setContentDescription("Tampilkan kata sandi");
     eye.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { togglePass(); } });
-    fPass.addView(eye, new FrameLayout.LayoutParams(-2, -1, Gravity.END | Gravity.CENTER_VERTICAL));
+    fPass.addView(eye, new FrameLayout.LayoutParams(dp(52), -1, Gravity.END | Gravity.CENTER_VERTICAL));
     card.addView(fPass, lp(-1, dp(56), 0, 0, 0, dp(12)));
 
     msg = text("", 13, ERR, false);
@@ -291,16 +291,13 @@ public class LoginActivity extends Activity {
 
     card.addView(buildButton(), lp(-1, dp(54), 0, 0, 0, 0));
 
-    TextView note = text("Akun yang sama otomatis dipakai di LNChat.", 12, 0xFF6F8177, false);
-    note.setGravity(Gravity.CENTER);
-    card.addView(note, lp(-1, -2, 0, dp(16), 0, 0));
 
     // efek ketik pada equalizer + animasi kolom + gulir otomatis
     Field[] all = { fName, fUser, fMail, fPass };
     for (final Field f : all) {
       f.et.addTextChangedListener(new TextWatcher() {
         @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
-        @Override public void onTextChanged(CharSequence s, int a, int b, int c) { bg.pulse(0.5f); }
+        @Override public void onTextChanged(CharSequence s, int a, int b, int c) { bg.pulse(0.5f); nudgeLogo(); }
         @Override public void afterTextChanged(Editable s) { f.setBad(false); }
       });
       f.onFocus = new Runnable() { @Override public void run() { reveal(f); } };
@@ -331,14 +328,13 @@ public class LoginActivity extends Activity {
 
   private View buildTabs() {
     tabs = new FrameLayout(this);
-    GradientDrawable tb = round(0x66000000, dp(16));
-    tb.setStroke(Math.max(1, dp(1)), 0x14FFFFFF);
+    GradientDrawable tb = round(0x14FFFFFF, dp(18));
     tabs.setBackground(tb);
     tabs.setPadding(dp(4), dp(4), dp(4), dp(4));
 
     indicator = new View(this);
-    GradientDrawable ib = round(0x2E22D36A, dp(12));
-    ib.setStroke(Math.max(1, dp(1)), 0x7322D36A);
+    GradientDrawable ib = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[] { 0xFF2EE77A, 0xFF17A34A });
+    ib.setCornerRadius(dp(14));
     indicator.setBackground(ib);
     tabs.addView(indicator, new FrameLayout.LayoutParams(0, -1));
 
@@ -376,9 +372,15 @@ public class LoginActivity extends Activity {
     GradientDrawable bb = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[] { 0xFF2EE77A, 0xFF17A34A });
     bb.setCornerRadius(dp(16));
     btn.setBackground(bb);
-    if (Build.VERSION.SDK_INT >= 21) btn.setElevation(dp(6));
+    if (Build.VERSION.SDK_INT >= 21) { btn.setElevation(dp(6)); btn.setClipToOutline(true); }
     btn.setClickable(true);
     btn.setFocusable(true);
+
+    View shine = new View(this);
+    shine.setTag("shine");
+    shine.setAlpha(0f);
+    shine.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[] { 0x00FFFFFF, 0x55FFFFFF, 0x00FFFFFF }));
+    btn.addView(shine, new FrameLayout.LayoutParams(dp(70), -1));
 
     btnLabel = text("Masuk", 16, 0xFF04210F, true);
     btnLabel.setGravity(Gravity.CENTER);
@@ -559,12 +561,71 @@ public class LoginActivity extends Activity {
   }
 
   private void enter() {
-    card.setAlpha(0f);
-    card.setTranslationY(dp(28));
-    card.setScaleX(0.97f);
-    card.setScaleY(0.97f);
-    long d = reduceMotion() ? 0 : 600;
-    card.animate().alpha(1f).translationY(0).scaleX(1f).scaleY(1f).setStartDelay(reduceMotion() ? 0 : 80).setDuration(d).setInterpolator(EASE).start();
+    card.animate().cancel();
+    card.setAlpha(1f);
+    card.setTranslationY(0f);
+    card.setScaleX(1f);
+    card.setScaleY(1f);
+    boolean rm = reduceMotion();
+    int n = card.getChildCount();
+    for (int i = 0; i < n; i++) {
+      View v = card.getChildAt(i);
+      v.animate().cancel();
+      if (rm) { v.setAlpha(1f); v.setTranslationY(0f); continue; }
+      v.setAlpha(0f);
+      v.setTranslationY(dp(34));
+      long delay = 90L + i * 70L;
+      v.animate().alpha(1f).translationY(0f).setStartDelay(delay).setDuration(620).setInterpolator(new android.view.animation.OvershootInterpolator(1.05f)).start();
+    }
+    if (!rm && formLogo != null) {
+      formLogo.setRotation(-14f);
+      formLogo.animate().rotation(0f).setStartDelay(160).setDuration(700).setInterpolator(new android.view.animation.OvershootInterpolator(2.4f)).start();
+    }
+    startShine();
+  }
+
+  /** logo melonjak kecil tiap ada ketikan (dibatasi supaya tidak berisik) */
+  private void nudgeLogo() {
+    if (formLogo == null || reduceMotion()) return;
+    long now = System.currentTimeMillis();
+    if (now - lastNudge < 140) return;
+    lastNudge = now;
+    formLogo.animate().cancel();
+    formLogo.setRotation(0f);
+    formLogo.setScaleX(1.14f);
+    formLogo.setScaleY(1.14f);
+    formLogo.animate().scaleX(1f).scaleY(1f).setStartDelay(0).setDuration(320).setInterpolator(new android.view.animation.OvershootInterpolator(2.8f)).start();
+  }
+
+  /** kilau tipis menyapu tombol tiap beberapa detik, hanya saat form tampil dan tidak sibuk */
+  private void startShine() {
+    if (reduceMotion() || btn == null) return;
+    if (shineRun != null) ui.removeCallbacks(shineRun);
+    shineRun = new Runnable() {
+      @Override public void run() {
+        if (dead || onLanding) return;
+        if (!busy && btn.getWidth() > 0) {
+          View sh = btn.findViewWithTag("shine");
+          if (sh != null) {
+            sh.setTranslationX(-dp(90));
+            sh.setAlpha(1f);
+            sh.animate().cancel();
+            sh.animate().translationX(btn.getWidth() + dp(20)).setDuration(900).setStartDelay(0).setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator()).start();
+          }
+        }
+        ui.postDelayed(this, 3600);
+      }
+    };
+    ui.postDelayed(shineRun, 1500);
+  }
+
+  /** dorongan kecil saat Masuk/Daftar berganti supaya kolom terasa hidup */
+  private void bump(View v, long delay) {
+    if (v == null || reduceMotion()) return;
+    v.animate().cancel();
+    v.setAlpha(0.35f);
+    v.setTranslationY(dp(14));
+    v.animate().alpha(1f).translationY(0f).setStartDelay(delay).setDuration(460).setInterpolator(new android.view.animation.OvershootInterpolator(1.3f)).start();
   }
 
   private void shake() {
@@ -592,12 +653,11 @@ public class LoginActivity extends Activity {
     up = toUp;
     if (!init) fPass.et.setText("");
     tabs.requestLayout();
-    if (!init) indicator.animate().translationX(up ? indicator.getWidth() : 0).setDuration(350).setInterpolator(EASE).start();
+    if (!init) indicator.animate().translationX(up ? indicator.getWidth() : 0).setDuration(460).setInterpolator(new android.view.animation.OvershootInterpolator(1.15f)).start();
     else indicator.setTranslationX(up ? indicator.getWidth() : 0);
-    ObjectAnimator.ofArgb(tabIn, "textColor", init ? MUTED : (up ? Color.WHITE : MUTED), up ? MUTED : Color.WHITE).setDuration(init ? 0 : 250).start();
-    ObjectAnimator.ofArgb(tabUp, "textColor", init ? MUTED : (up ? MUTED : Color.WHITE), up ? Color.WHITE : MUTED).setDuration(init ? 0 : 250).start();
-    swap(title, up ? "Buat akun LNMusic" : "Masuk ke LNMusic", init);
-    swap(sub, up ? "Daftar sekali, LNChat otomatis ikut masuk." : "Satu akun untuk musik, chat, dan semua fitur di app.", init);
+    ObjectAnimator.ofArgb(tabIn, "textColor", init ? MUTED : (up ? ACT : MUTED), up ? MUTED : ACT).setDuration(init ? 0 : 250).start();
+    ObjectAnimator.ofArgb(tabUp, "textColor", init ? MUTED : (up ? MUTED : ACT), up ? ACT : MUTED).setDuration(init ? 0 : 250).start();
+    swap(title, up ? "Buat akun" : "Masuk", init);
     btnLabel.setText(up ? "Buat akun" : "Masuk");
     btnBusyTxt.setText(up ? "Membuat akun" : "Memeriksa akun");
     fName.et.setEnabled(up);
@@ -606,6 +666,7 @@ public class LoginActivity extends Activity {
     hint(hintUser, "", 0);
     say("", false);
     expand(upBox, up, !init);
+    if (!init) { bump(fMail, 40); bump(fPass, 100); bump(btn, 160); }
     if (Build.VERSION.SDK_INT >= 26) {
       fMail.et.setAutofillHints(up ? new String[] { View.AUTOFILL_HINT_EMAIL_ADDRESS } : new String[] { View.AUTOFILL_HINT_EMAIL_ADDRESS, View.AUTOFILL_HINT_USERNAME });
       fPass.et.setAutofillHints(up ? "newPassword" : View.AUTOFILL_HINT_PASSWORD);
@@ -633,7 +694,7 @@ public class LoginActivity extends Activity {
       v.setLayoutParams(p);
       return;
     }
-    int w = Math.min(dp(400), getResources().getDisplayMetrics().widthPixels - dp(40)) - dp(48);
+    int w = Math.min(dp(400), getResources().getDisplayMetrics().widthPixels - dp(40)) - dp(16);
     v.setVisibility(View.VISIBLE);
     v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
     final int full = v.getMeasuredHeight();
@@ -666,7 +727,13 @@ public class LoginActivity extends Activity {
     int sel = fPass.et.getSelectionEnd();
     fPass.et.setTransformationMethod(passShown ? HideReturnsTransformationMethod.getInstance() : PasswordTransformationMethod.getInstance());
     fPass.et.setSelection(Math.max(0, Math.min(sel, fPass.et.length())));
-    eye.setText(passShown ? "Sembunyi" : "Lihat");
+    eye.setShown(passShown, !reduceMotion());
+    if (!reduceMotion()) {
+      eye.animate().cancel();
+      eye.setScaleX(0.78f);
+      eye.setScaleY(0.78f);
+      eye.animate().scaleX(1f).scaleY(1f).setDuration(380).setInterpolator(new android.view.animation.OvershootInterpolator(3f)).start();
+    }
     eye.setContentDescription(passShown ? "Sembunyikan kata sandi" : "Tampilkan kata sandi");
   }
 
@@ -674,6 +741,11 @@ public class LoginActivity extends Activity {
     msg.setText(t);
     msg.setTextColor(ok ? G : ERR);
     msg.setVisibility(TextUtils.isEmpty(t) ? View.GONE : View.VISIBLE);
+    if (!TextUtils.isEmpty(t) && !reduceMotion()) {
+      msg.setAlpha(0f);
+      msg.setTranslationY(-dp(8));
+      msg.animate().alpha(1f).translationY(0f).setDuration(380).setInterpolator(new android.view.animation.OvershootInterpolator(1.6f)).start();
+    }
   }
 
   /** kind: 0 netral, 1 ok, 2 salah */
@@ -697,7 +769,9 @@ public class LoginActivity extends Activity {
 
   private void fade(View v, boolean on, float hiddenY) {
     v.animate().cancel();
-    v.animate().alpha(on ? 1f : 0f).translationY(on ? 0f : hiddenY).setDuration(300).start();
+    if (on) { v.setScaleX(0.7f); v.setScaleY(0.7f); }
+    v.animate().alpha(on ? 1f : 0f).translationY(on ? 0f : hiddenY).scaleX(on ? 1f : 0.85f).scaleY(on ? 1f : 0.85f)
+      .setDuration(on ? 420 : 220).setInterpolator(on ? new android.view.animation.OvershootInterpolator(2.2f) : new android.view.animation.DecelerateInterpolator()).start();
   }
 
   // ======================================================= logika akun
@@ -754,6 +828,10 @@ public class LoginActivity extends Activity {
         btnState(2);
         haptic(true);
         bg.pulse(1f);
+        if (!reduceMotion()) {
+          card.animate().cancel();
+          card.animate().alpha(0f).translationY(-dp(18)).scaleX(1.03f).scaleY(1.03f).setStartDelay(480).setDuration(260).setInterpolator(new android.view.animation.AccelerateInterpolator()).start();
+        }
         try { if (Build.VERSION.SDK_INT >= 26) getSystemService(android.view.autofill.AutofillManager.class).commit(); } catch (Exception e) { /* tidak penting */ }
         ui.postDelayed(new Runnable() { @Override public void run() { goMain(); } }, 700);
       }
@@ -945,8 +1023,8 @@ public class LoginActivity extends Activity {
       super(c);
       d = c.getResources().getDisplayMetrics().density;
       box = new GradientDrawable();
-      box.setColor(0x59000000);
-      box.setCornerRadius(16 * d);
+      box.setColor(0x16FFFFFF);
+      box.setCornerRadius(18 * d);
       box.setStroke(Math.max(1, (int) d), LINE);
       setBackground(box);
 
@@ -979,6 +1057,9 @@ public class LoginActivity extends Activity {
       et.setOnFocusChangeListener(new OnFocusChangeListener() {
         @Override public void onFocusChange(View v, boolean f) {
           focused = f;
+          Field.this.animate().cancel();
+          Field.this.animate().scaleX(f ? 1.025f : 1f).scaleY(f ? 1.025f : 1f).setDuration(f ? 320 : 200)
+            .setInterpolator(f ? new android.view.animation.OvershootInterpolator(2.2f) : new android.view.animation.DecelerateInterpolator()).start();
           label.setTextColor(f ? G : HINTC);
           paintStroke(true);
           updateLabel(true);
@@ -1073,6 +1154,67 @@ public class LoginActivity extends Activity {
         cv.drawRoundRect(x, h - bh, x + bw, h, rad, rad, barP);
       }
       if (!still) postInvalidateOnAnimation();
+    }
+  }
+
+  /** Ikon mata: berkedip saat diketuk, garis coret menyapu masuk/keluar */
+  static class EyeView extends View {
+    private final Paint line = new Paint(Paint.ANTI_ALIAS_FLAG), fill = new Paint(Paint.ANTI_ALIAS_FLAG), halo = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final android.graphics.Path path = new android.graphics.Path();
+    private final float d;
+    private float slash, blink;
+    private ValueAnimator an;
+
+    EyeView(Context c) {
+      super(c);
+      d = c.getResources().getDisplayMetrics().density;
+      line.setStyle(Paint.Style.STROKE);
+      line.setStrokeWidth(2f * d);
+      line.setStrokeCap(Paint.Cap.ROUND);
+      line.setStrokeJoin(Paint.Join.ROUND);
+      line.setColor(0xFF22D36A);
+      fill.setStyle(Paint.Style.FILL);
+      fill.setColor(0xFF22D36A);
+      halo.setStyle(Paint.Style.STROKE);
+      halo.setStrokeWidth(5.5f * d);
+      halo.setStrokeCap(Paint.Cap.ROUND);
+      halo.setColor(0xFF101A14);
+      setClickable(true);
+      setFocusable(true);
+    }
+
+    void setShown(boolean shown, boolean animate) {
+      if (an != null) an.cancel();
+      final float from = slash, to = shown ? 1f : 0f;
+      if (!animate) { slash = to; blink = 0f; invalidate(); return; }
+      an = ValueAnimator.ofFloat(0f, 1f);
+      an.setDuration(440);
+      an.setInterpolator(new android.view.animation.DecelerateInterpolator(1.4f));
+      an.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+        @Override public void onAnimationUpdate(ValueAnimator a) {
+          float p = a.getAnimatedFraction();
+          slash = from + (to - from) * (Float) a.getAnimatedValue();
+          blink = (float) Math.sin(Math.PI * Math.min(1f, p * 1.6f));
+          invalidate();
+        }
+      });
+      an.start();
+    }
+
+    @Override protected void onDraw(Canvas cv) {
+      float cx = getWidth() / 2f, cy = getHeight() / 2f;
+      float hw = 11f * d, hh = 6.6f * d * (1f - 0.88f * blink);
+      path.reset();
+      path.moveTo(cx - hw, cy);
+      path.quadTo(cx, cy - 2f * hh, cx + hw, cy);
+      path.quadTo(cx, cy + 2f * hh, cx - hw, cy);
+      cv.drawPath(path, line);
+      cv.drawCircle(cx, cy, 3.1f * d * (1f - 0.9f * blink), fill);
+      if (slash > 0.01f) {
+        float x0 = cx - 9f * d, y0 = cy - 9f * d, len = 18f * d * slash;
+        cv.drawLine(x0, y0, x0 + len, y0 + len, halo);
+        cv.drawLine(x0, y0, x0 + len, y0 + len, line);
+      }
     }
   }
 
