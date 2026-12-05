@@ -46,6 +46,7 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
@@ -124,7 +125,7 @@ public class LoginActivity extends Activity {
 
     setContentView(buildUi());
     setMode(false, true);
-    if (getIntent() != null && getIntent().getBooleanExtra(EXTRA_LOGGED_OUT, false)) landTag.setText("Kamu sudah keluar.");
+    if (getIntent() != null && getIntent().getBooleanExtra(EXTRA_LOGGED_OUT, false)) { landTag.setText("Kamu sudah keluar."); landTag.setVisibility(View.VISIBLE); }
     showLanding(true);
   }
 
@@ -224,7 +225,7 @@ public class LoginActivity extends Activity {
     content.addView(card, clp);
 
     // logo
-    card.addView(new MarkView(this), lp(dp(60), dp(60), 0, 0, 0, dp(18)));
+    card.addView(logo(dp(56)), lp(dp(56), dp(56), 0, 0, 0, dp(18)));
 
     title = text("Masuk ke LNMusic", 26, Color.parseColor("#F4F4F6"), true);
     title.setLetterSpacing(-0.02f);
@@ -438,24 +439,53 @@ public class LoginActivity extends Activity {
   }
 
   // ======================================================= layar awal (Masuk / Daftar)
+  /** Logo LNMusic asli (drawable ln_login_logo dari patch-nativelogin.py); cadangan: tanda equalizer lama. */
+  private View logo(int px) {
+    int id = getResources().getIdentifier("ln_login_logo", "drawable", getPackageName());
+    if (id != 0) {
+      ImageView iv = new ImageView(this);
+      iv.setImageResource(id);
+      iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+      iv.setAdjustViewBounds(true);
+      iv.setContentDescription("LNMusic");
+      return iv;
+    }
+    return new MarkView(this, px / (float) dp(60));
+  }
+
   private View buildLanding() {
     landing = new FrameLayout(this);
-    int w = Math.min(dp(400), getResources().getDisplayMetrics().widthPixels - dp(40));
+    int w = Math.min(dp(400), getResources().getDisplayMetrics().widthPixels - dp(48));
 
     LinearLayout center = new LinearLayout(this);
     center.setOrientation(LinearLayout.VERTICAL);
     center.setGravity(Gravity.CENTER_HORIZONTAL);
-    center.addView(new MarkView(this, 1.6f), lp(dp(96), dp(96), 0, 0, 0, dp(24)));
-    TextView name = text("LNMusic", 34, Color.WHITE, true);
+    final View mark = logo(dp(120));
+    center.addView(mark, lp(dp(120), dp(120), 0, 0, 0, dp(22)));
+    TextView name = text("LNMusic", 32, Color.WHITE, true);
     name.setLetterSpacing(-0.02f);
-    center.addView(name, lp(-2, -2, 0, 0, 0, dp(8)));
-    landTag = text("Satu akun untuk musik, chat, dan semua fitur di app.", 15, SUBC, false);
+    center.addView(name, lp(-2, -2, 0, 0, 0, 0));
+    // hanya muncul sesudah keluar akun; selebihnya layar awal tanpa teks tambahan
+    landTag = text("", 14, SUBC, false);
     landTag.setGravity(Gravity.CENTER);
-    landTag.setLineSpacing(0, 1.25f);
-    center.addView(landTag, lp(-2, -2, dp(24), 0, dp(24), 0));
+    landTag.setVisibility(View.GONE);
+    center.addView(landTag, lp(-2, -2, dp(24), dp(10), dp(24), 0));
     FrameLayout.LayoutParams cl = new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER);
-    cl.bottomMargin = dp(120);
+    cl.bottomMargin = dp(96);
     landing.addView(center, cl);
+
+    if (!reduceMotion()) {
+      mark.animate().cancel();
+      ObjectAnimator sx = ObjectAnimator.ofFloat(mark, View.SCALE_X, 1f, 1.045f);
+      ObjectAnimator sy = ObjectAnimator.ofFloat(mark, View.SCALE_Y, 1f, 1.045f);
+      for (ObjectAnimator o : new ObjectAnimator[] { sx, sy }) {
+        o.setDuration(2600);
+        o.setRepeatCount(ValueAnimator.INFINITE);
+        o.setRepeatMode(ValueAnimator.REVERSE);
+        o.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
+        o.start();
+      }
+    }
 
     landBottom = new LinearLayout(this);
     landBottom.setOrientation(LinearLayout.VERTICAL);
@@ -463,11 +493,8 @@ public class LoginActivity extends Activity {
     in.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openForm(false); } });
     TextView up2 = pill("Daftar", false);
     up2.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openForm(true); } });
-    landBottom.addView(in, lp(-1, dp(54), 0, 0, 0, dp(12)));
-    landBottom.addView(up2, lp(-1, dp(54), 0, 0, 0, 0));
-    TextView note = text("Akun yang sama otomatis dipakai di LNChat.", 12, 0xFF6F8177, false);
-    note.setGravity(Gravity.CENTER);
-    landBottom.addView(note, lp(-1, -2, 0, dp(18), 0, dp(8)));
+    landBottom.addView(in, lp(-1, dp(56), 0, 0, 0, dp(12)));
+    landBottom.addView(up2, lp(-1, dp(56), 0, 0, 0, dp(12)));
     landing.addView(landBottom, new FrameLayout.LayoutParams(w, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
     return landing;
   }
@@ -480,10 +507,10 @@ public class LoginActivity extends Activity {
       g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[] { 0xFF2EE77A, 0xFF17A34A });
     } else {
       g = new GradientDrawable();
-      g.setColor(0x1AFFFFFF);
-      g.setStroke(Math.max(1, dp(1)), 0x33FFFFFF);
+      g.setColor(0x0DFFFFFF);
+      g.setStroke(Math.max(1, dp(1)), 0x4022D36A);
     }
-    g.setCornerRadius(dp(27));
+    g.setCornerRadius(dp(28));
     b.setBackground(g);
     b.setClickable(true);
     b.setFocusable(true);
@@ -1010,7 +1037,7 @@ public class LoginActivity extends Activity {
   /** Latar: gradasi hijau gelap + equalizer yang menari dan melonjak saat mengetik */
   static class BgView extends View {
     private static final int BARS = 46;
-    private final Paint bgP = new Paint(Paint.ANTI_ALIAS_FLAG), barP = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint bgP = new Paint(Paint.ANTI_ALIAS_FLAG), barP = new Paint(Paint.ANTI_ALIAS_FLAG), glowP = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final boolean still;
     private final long t0 = System.nanoTime();
     private float energy;
@@ -1026,14 +1053,16 @@ public class LoginActivity extends Activity {
 
     @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
       bgP.setShader(new RadialGradient(w * 0.5f, -h * 0.1f, h * 0.95f, new int[] { 0xFF0F4D2A, 0xFF082016, 0xFF050507 }, new float[] { 0f, 0.42f, 1f }, Shader.TileMode.CLAMP));
-      barP.setShader(new LinearGradient(0, h, 0, h * 0.58f, 0xF222D36A, 0x1422D36A, Shader.TileMode.CLAMP));
-      barP.setAlpha(128);
+      barP.setShader(new LinearGradient(0, h, 0, h * 0.70f, 0xF222D36A, 0x1422D36A, Shader.TileMode.CLAMP));
+      barP.setAlpha(70);
+      glowP.setShader(new RadialGradient(w * 0.5f, h * 0.36f, w * 0.75f, 0x3322D36A, 0x0022D36A, Shader.TileMode.CLAMP));
     }
 
     @Override protected void onDraw(Canvas cv) {
       int w = getWidth(), h = getHeight();
       cv.drawRect(0, 0, w, h, bgP);
-      float t = (System.nanoTime() - t0) / 1000000f, region = h * 0.42f;
+      cv.drawRect(0, 0, w, h, glowP);
+      float t = (System.nanoTime() - t0) / 1000000f, region = h * 0.30f;
       float gap = Math.max(3 * d, w / (float) BARS * 0.28f), bw = w / (float) BARS - gap;
       energy *= 0.93f;
       for (int i = 0; i < BARS; i++) {
