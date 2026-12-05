@@ -20,7 +20,18 @@
 4) Pindah tab terasa instan: ikon nav aktif seketika (tanpa transisi 200 ms), tanpa paksa-reflow & fade,
    nav/mini player diberi layer sendiri.
 5) Mini player (#ln-mini) disembunyikan otomatis selama belum ada lagu yang dipilih; ruang bawah konten ikut mengecil.
-6) Wallpaper layar Video Call = call-bg.jpg (di samping skrip ini) -> www/ln-call-bg.jpg.
+6) Wallpaper layar call di Chat (#cl) = call-bg.jpg (di samping skrip ini) -> www/icons/wp-call.jpg.
+
+7) Kartu "Pasang di layar utama" (Pengaturan) disembunyikan di APK.
+8) Beranda: data trending & rak lagu pakai cache dulu (tampil seketika) lalu disegarkan di belakang layar,
+   tidak lagi kosong "Memuat..." tiap cache lewat 10 menit / 6 jam.
+9) Cari di Beranda: menutup pencarian (tombol X di atas) ikut mengosongkan kolom cari & hasilnya.
+
+10) Room: kartu game tidak lagi tampil menumpuk ke bawah dulu sebelum jadi grid (disembunyikan sampai
+    ln-gamegrid.js menatanya; penataan dipicu seketika saat kartu muncul, bukan menunggu polling 1 dtk).
+
+11) Video call: tanpa border merah di layar kecil; mulai di 720p dan pemrosesan 75% (naik sendiri kalau HP kuat),
+    efek "Beauty" (cerah + haluskan lembut, murni kanvas, tanpa model ML) aktif sejak awal, pratinjau tidak dicermin.
 
 Dijalankan di folder project, SEBELUM `npx cap sync android` dan sebelum minify:
     python3 ../patch-perf.py .
@@ -55,6 +66,7 @@ LOADER = r'''<script id="ln-lazy-games">(function(){
   });
   function flush() {
     done = true;
+    if (!window.__lnGameGrid) document.documentElement.classList.add('ln-gg-off');
     q.splice(0).forEach(function (it) {
       try { var f = window[it[0]]; if (typeof f === 'function') f.apply(window, it[1]); } catch (e) {}
     });
@@ -141,13 +153,13 @@ CSS = r'''<style id="ln-perf-css">
 :root:root:root.ln-android #ln-mnav,
 :root:root:root.ln-android #ln-mini{will-change:transform}
 /* mini player: sembunyi selama belum ada lagu; ruang bawah konten menyesuaikan */
+:root:root:root.ln-android #ln-install-card{display:none!important}
+/* video call: layar kecil bersih, tanpa border merah */
+:root:root:root #vc.mini,:root:root:root #vc.swapped #vc-grid{border:0!important}
+/* kartu game yang belum ditata ke grid "Semua game": sembunyikan (cadangan: html.ln-gg-off bila ln-gamegrid.js tak termuat) */
+:root:root:root:not(.ln-gg-off) #room-active-area > :is(#ld-card,#fl-card,#pn-card,#td-card,#ut-card,#pb-card,#hk-card,#bb-card,#pw-card,#jy-card,#lw-card){display:none!important}
 :root:root:root.ln-nomini #ln-mini{display:none!important}
 :root:root:root.ln-android.ln-nomini main{padding-bottom:calc(var(--a-nav-h,64px) + 28px + env(safe-area-inset-bottom))!important}
-/* wallpaper Video Call: halaman tab Video Call & layar panggilan */
-:root:root:root #tab-videocall{position:relative;isolation:isolate}
-:root:root:root #tab-videocall::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:#000 url(./ln-call-bg.jpg) center/cover no-repeat}
-:root:root:root #vc{background:#000 url(./ln-call-bg.jpg) center/cover no-repeat!important}
-:root:root:root #vc-grid{background:transparent!important}
 </style>
 <script id="ln-mini-pre">document.documentElement.classList.add('ln-nomini')</script>
 '''
@@ -224,14 +236,117 @@ if "ln-mini-auto" not in h:
     else:
         print("::warning::patch-perf: </body> tidak ditemukan, auto-hide mini dilewati")
 
-# ---------------------------------------------------------------- 6) wallpaper Video Call
+# ---------------------------------------------------------------- 6) wallpaper layar panggilan di Chat
+# chat.html: #cl (layar call) memakai icons/wp-default.jpg. Nama baru dipakai supaya tidak tertahan cache lama.
 import shutil
 bg = pathlib.Path(__file__).resolve().parent / "call-bg.jpg"
-if bg.exists():
-    shutil.copyfile(bg, root / "www" / "ln-call-bg.jpg")
-    print("patch-perf: wallpaper call disalin (%d KB)" % (bg.stat().st_size // 1024))
+chat = root / "www" / "chat.html"
+if bg.exists() and chat.exists():
+    (root / "www" / "icons").mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(bg, root / "www" / "icons" / "wp-call.jpg")
+    c = chat.read_text(encoding="utf-8")
+    if "icons/wp-default.jpg" in c:
+        chat.write_text(c.replace("icons/wp-default.jpg", "icons/wp-call.jpg"), encoding="utf-8")
+        print("patch-perf: wallpaper call Chat diganti (%d KB)" % (bg.stat().st_size // 1024))
+    elif "icons/wp-call.jpg" in c:
+        print("patch-perf: wallpaper call Chat sudah terpasang")
+    else:
+        print("::warning::patch-perf: rujukan wp-default.jpg tidak ada di chat.html, wallpaper call dilewati")
 else:
-    print("::warning::patch-perf: call-bg.jpg tidak ada di repo, wallpaper call dilewati")
+    print("::warning::patch-perf: call-bg.jpg atau www/chat.html tidak ada, wallpaper call dilewati")
+
+# ---------------------------------------------------------------- 7-8) Beranda: cache-dulu (stale-while-revalidate)
+h = index.read_text(encoding="utf-8")
+if "/*ln-swr*/" not in h:
+    E = [
+     ("try { const c = JSON.parse(localStorage.getItem('lnmusic_top50v3') || 'null'); if (c && Date.now() - c.t < 10 * 60e3 && c.d.id.length) { top50 = c.d; return renderShelves(); } } catch (e) {}",
+      "let hit = false; /*ln-swr*/ try { const c = JSON.parse(localStorage.getItem('lnmusic_top50v3') || 'null'); if (c && c.d && c.d.id.length && Date.now() - c.t < 3 * 864e5) { top50 = c.d; hit = true; renderShelves(); if (Date.now() - c.t < 10 * 60e3) return; } } catch (e) {}"),
+     ("top50 = { id: a, west: b }; renderShelves();",
+      "if (!a.length && hit) return; top50 = { id: a, west: b }; renderShelves();"),
+     ("try { const c = JSON.parse(localStorage.getItem('lnmusic_shelves3') || 'null'); if (c && Date.now() - c.t < 6 * 3600e3) { shelves = c.d; return renderShelves(); } } catch (e) {}\n      renderShelves();\n      const out = [];",
+      "let hit = false; try { const c = JSON.parse(localStorage.getItem('lnmusic_shelves3') || 'null'); if (c && c.d && c.d.length && Date.now() - c.t < 3 * 864e5) { shelves = c.d; hit = true; renderShelves(); if (Date.now() - c.t < 6 * 3600e3) return; } } catch (e) {}\n      if (!hit) renderShelves();\n      const out = [];"),
+     ("if (tracks.length) { out[idx] = { title, icon, tracks }; shelves = [...out]; renderShelves(); }",
+      "if (tracks.length) { out[idx] = { title, icon, tracks }; if (!hit) { shelves = [...out]; renderShelves(); } }"),
+     ("if (out.filter(Boolean).length) { try { localStorage.setItem('lnmusic_shelves3',",
+      "if (hit && out.filter(Boolean).length) { shelves = [...out]; renderShelves(); }\n      if (out.filter(Boolean).length) { try { localStorage.setItem('lnmusic_shelves3',"),
+    ]
+    miss = [a[:70] for a, b in E if a not in h]
+    if miss:
+        print("::warning::patch-perf: pola cache Beranda tidak cocok, dilewati: %s" % miss)
+    else:
+        for a, b in E:
+            h = h.replace(a, b, 1)
+        index.write_text(h, encoding="utf-8")
+        print("patch-perf: Beranda memakai cache dulu lalu menyegarkan di belakang layar")
+
+# ---------------------------------------------------------------- 9) tutup pencarian Beranda = kosongkan kolom cari
+fl = root / "www" / "ln-float.js"
+if fl.exists():
+    f = fl.read_text(encoding="utf-8")
+    if "/*ln-clr*/" not in f:
+        E = [
+         ("var on = H.classList.toggle('lf-search');",
+          "var on = H.classList.toggle('lf-search'); if (!on) g(function () { clearSearch(); }); /*ln-clr*/"),
+         ("if (e.key === 'Escape' && H.classList.contains('lf-search')) { H.classList.remove('lf-search'); render(true); }",
+          "if (e.key === 'Escape' && H.classList.contains('lf-search')) { H.classList.remove('lf-search'); g(function () { clearSearch(); }); render(true); }"),
+        ]
+        miss = [a[:60] for a, b in E if a not in f]
+        if miss:
+            print("::warning::patch-perf: pola tutup-cari ln-float.js tidak cocok, dilewati: %s" % miss)
+        else:
+            for a, b in E:
+                f = f.replace(a, b, 1)
+            fl.write_text(f, encoding="utf-8")
+            print("patch-perf: menutup pencarian Beranda mengosongkan kolom & hasil")
+
+# ---------------------------------------------------------------- 10) grid game: tata seketika saat kartu muncul
+gg = root / "www" / "ln-gamegrid.js"
+if gg.exists():
+    f = gg.read_text(encoding="utf-8")
+    A = "lnPoll(tick, 1000); tick();"
+    if "/*ln-gg*/" in f:
+        pass
+    elif A in f:
+        B = ("lnPoll(tick, 1000); tick(); /*ln-gg*/\n"
+             "  (function () { var ra = $('room-active-area'); if (!ra || !window.MutationObserver) return; var q = 0;\n"
+             "    new MutationObserver(function () { if (q) return; q = requestAnimationFrame(function () { q = 0; tick(); }); }).observe(ra, { childList: true }); })();")
+        gg.write_text(f.replace(A, B, 1), encoding="utf-8")
+        print("patch-perf: ln-gamegrid.js menata grid seketika saat kartu muncul")
+    else:
+        print("::warning::patch-perf: pola ln-gamegrid.js tidak ditemukan, dilewati")
+
+# ---------------------------------------------------------------- 11) Video call: ringan, beauty langsung aktif, tanpa mirror
+h = index.read_text(encoding="utf-8")
+if "/*ln-vcbeauty*/" not in h:
+    E = [
+     # default: beauty ON, pratinjau tidak dicermin
+     ("let fx = { e: 'none', b: 'none', f: 'none', mir: true, flip: false, img: null }",
+      "let fx = { e: 'none', b: 'none', f: 'beauty', mir: false, flip: false, img: null } /*ln-vcbeauty*/"),
+     ("const FLT = {\n      none: ['aperture', 'Normal'],",
+      "const FLT = {\n      beauty: ['wand-2', 'Beauty'],\n      none: ['aperture', 'Normal'],"),
+     ("const FLTCSS = { none: 'none',",
+      "const FLTCSS = { beauty: 'brightness(1.06) contrast(.96) saturate(1.08)', none: 'none',"),
+     # haluskan lembut: salinan kecil (1/6) dicampur 22% di atas gambar
+     ("        ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';\n        if (needSeg && P.hasMask) {",
+      "        const beauty = fx.f === 'beauty'; if (beauty) P.sm.getContext('2d').drawImage(v, 0, 0, P.sm.width, P.sm.height);\n"
+      "        ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';\n        if (needSeg && P.hasMask) {"),
+     ("px.filter = css; px.drawImage(v, 0, 0, W, H); px.filter = 'none';",
+      "px.filter = css; px.drawImage(v, 0, 0, W, H); px.filter = 'none'; if (beauty) { px.globalAlpha = .22; px.drawImage(P.sm, 0, 0, W, H); px.globalAlpha = 1; }"),
+     ("} else { ctx.filter = css; ctx.drawImage(v, 0, 0, W, H); ctx.filter = 'none'; }",
+      "} else { ctx.filter = css; ctx.drawImage(v, 0, 0, W, H); ctx.filter = 'none'; if (beauty) { ctx.globalAlpha = .22; ctx.drawImage(P.sm, 0, 0, W, H); ctx.globalAlpha = 1; } }"),
+     # awal ringan: kamera 720p (bukan 1080p), pemrosesan 75% dulu (naik otomatis bila HP kuat)
+     ("        { facingMode: 'user', width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30, max: 30 } },\n", ""),
+     ("vcPipe = P; vcPipeSize(P, 1);", "vcPipe = P; vcPipeSize(P, .75);"),
+     ("lvl <= 1 ? 'Full HD 1080p' : (lvl <= 3 ? 'HD 720p'", "lvl <= 3 ? 'HD 720p' : (lvl <= 3 ? 'HD 720p'"),
+    ]
+    miss = [a[:64] for a, b in E if a not in h]
+    if miss:
+        print("::warning::patch-perf: pola video call tidak cocok, SELURUH patch video call dilewati: %s" % miss)
+    else:
+        for a, b in E:
+            h = h.replace(a, b, 1)
+        index.write_text(h, encoding="utf-8")
+        print("patch-perf: video call -> beauty aktif, tanpa mirror, mulai 720p")
 
 h = index.read_text(encoding="utf-8")
 if h != index.read_text(encoding="utf-8"):
