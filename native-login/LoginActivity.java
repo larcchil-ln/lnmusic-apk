@@ -854,39 +854,12 @@ public class LoginActivity extends Activity {
         bg.pulse(1f);
         if (!reduceMotion()) {
           card.animate().cancel();
-          card.animate().alpha(0f).translationY(-dp(18)).scaleX(1.03f).scaleY(1.03f).setStartDelay(380).setDuration(260).setInterpolator(new android.view.animation.AccelerateInterpolator()).start();
+          card.animate().alpha(0f).translationY(-dp(18)).scaleX(1.03f).scaleY(1.03f).setStartDelay(420).setDuration(260).setInterpolator(new android.view.animation.AccelerateInterpolator()).start();
         }
-        ui.postDelayed(new Runnable() { @Override public void run() { showGreeting(head, name); } }, reduceMotion() ? 0 : 560);
         try { if (Build.VERSION.SDK_INT >= 26) getSystemService(android.view.autofill.AutofillManager.class).commit(); } catch (Exception e) { /* tidak penting */ }
-        ui.postDelayed(new Runnable() { @Override public void run() { goMain(); } }, reduceMotion() ? 900 : 2000);
+        ui.postDelayed(new Runnable() { @Override public void run() { goMain(); } }, reduceMotion() ? 300 : 800);
       }
     });
-  }
-
-  /** Sapaan "Welcome (nama)" / "Welcome back (nama)" di tengah layar; web melanjutkannya di penutup sampai Chat siap. */
-  private void showGreeting(String head, String name) {
-    if (dead || landing == null || !(landing.getParent() instanceof ViewGroup)) return;
-    ViewGroup root = (ViewGroup) landing.getParent();
-    LinearLayout g = new LinearLayout(this);
-    g.setOrientation(LinearLayout.VERTICAL);
-    g.setGravity(Gravity.CENTER);
-    g.setPadding(dp(28), 0, dp(28), 0);
-    TextView h = text(head, 18, SUBC, false);
-    h.setGravity(Gravity.CENTER);
-    g.addView(h, lp(-2, -2, 0, 0, 0, dp(8)));
-    if (!name.isEmpty()) {
-      TextView n = text(name, 30, Color.WHITE, true);
-      n.setGravity(Gravity.CENTER);
-      n.setMaxLines(2);
-      n.setEllipsize(TextUtils.TruncateAt.END);
-      n.setLetterSpacing(-0.02f);
-      g.addView(n, lp(-2, -2, 0, 0, 0, 0));
-    }
-    root.addView(g, new FrameLayout.LayoutParams(-1, -1));
-    boolean rm = reduceMotion();
-    g.setAlpha(rm ? 1f : 0f);
-    g.setTranslationY(rm ? 0f : dp(14));
-    if (!rm) g.animate().alpha(1f).translationY(0f).setStartDelay(0).setDuration(520).setInterpolator(EASE).start();
   }
 
   private void postFail(final String m) {
