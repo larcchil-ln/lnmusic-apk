@@ -805,11 +805,11 @@ public class LoginActivity extends Activity {
             if (r.code / 100 != 2) throw new ApiErr(friendly(r));
             JSONObject j = new JSONObject(r.body);
             if (!j.has("access_token")) { postConfirm(); return; }
-            onAuthed(c, j);
+            onAuthed(c, j, true, nm);
           } else {
             Resp r = http("POST", c.url + "/auth/v1/token?grant_type=password", c.key, null, new JSONObject().put("email", mail).put("password", pw).toString());
             if (r.code / 100 != 2) throw new ApiErr(friendly(r));
-            onAuthed(c, new JSONObject(r.body));
+            onAuthed(c, new JSONObject(r.body), false, null);
           }
         } catch (final ApiErr e) {
           postFail(e.getMessage());
@@ -820,10 +820,32 @@ public class LoginActivity extends Activity {
     });
   }
 
-  private void onAuthed(Cfg c, JSONObject session) throws Exception {
+  /** Nama akun untuk sapaan: nama tampilan, lalu username, lalu bagian depan email. */
+  private static String nameOf(JSONObject session, String given) {
+    if (given != null && !given.trim().isEmpty()) return given.trim();
+    try {
+      JSONObject u = session.optJSONObject("user");
+      if (u != null) {
+        JSONObject md = u.optJSONObject("user_metadata");
+        if (md != null) {
+          String n = md.optString("display_name", "").trim();
+          if (n.isEmpty()) n = md.optString("username", "").trim();
+          if (!n.isEmpty()) return n;
+        }
+        String em = u.optString("email", "");
+        int at = em.indexOf('@');
+        if (at > 0) return em.substring(0, at);
+      }
+    } catch (Exception e) { /* tanpa nama: sapaan tanpa nama */ }
+    return "";
+  }
+
+  private void onAuthed(Cfg c, JSONObject session, boolean signUp, String givenName) throws Exception {
     if (!session.has("expires_at") && session.has("expires_in")) session.put("expires_at", System.currentTimeMillis() / 1000L + session.optLong("expires_in", 3600));
+    final String head = signUp ? "Welcome" : "Welcome back";
+    final String name = nameOf(session, givenName);
     NativeAuthPlugin.save(this, c.url, c.key, session.toString());
-    NativeAuthPlugin.markFresh(this);
+    NativeAuthPlugin.markFresh(this, name.isEmpty() ? head : head + "\n" + name);
     ui.post(new Runnable() {
       @Override public void run() {
         if (dead) return;
@@ -832,12 +854,39 @@ public class LoginActivity extends Activity {
         bg.pulse(1f);
         if (!reduceMotion()) {
           card.animate().cancel();
-          card.animate().alpha(0f).translationY(-dp(18)).scaleX(1.03f).scaleY(1.03f).setStartDelay(480).setDuration(260).setInterpolator(new android.view.animation.AccelerateInterpolator()).start();
+          card.animate().alpha(0f).translationY(-dp(18)).scaleX(1.03f).scaleY(1.03f).setStartDelay(380).setDuration(260).setInterpolator(new android.view.animation.AccelerateInterpolator()).start();
         }
+        ui.postDelayed(new Runnable() { @Override public void run() { showGreeting(head, name); } }, reduceMotion() ? 0 : 560);
         try { if (Build.VERSION.SDK_INT >= 26) getSystemService(android.view.autofill.AutofillManager.class).commit(); } catch (Exception e) { /* tidak penting */ }
-        ui.postDelayed(new Runnable() { @Override public void run() { goMain(); } }, 700);
+        ui.postDelayed(new Runnable() { @Override public void run() { goMain(); } }, reduceMotion() ? 900 : 2000);
       }
     });
+  }
+
+  /** Sapaan "Welcome (nama)" / "Welcome back (nama)" di tengah layar; web melanjutkannya di penutup sampai Chat siap. */
+  private void showGreeting(String head, String name) {
+    if (dead || landing == null || !(landing.getParent() instanceof ViewGroup)) return;
+    ViewGroup root = (ViewGroup) landing.getParent();
+    LinearLayout g = new LinearLayout(this);
+    g.setOrientation(LinearLayout.VERTICAL);
+    g.setGravity(Gravity.CENTER);
+    g.setPadding(dp(28), 0, dp(28), 0);
+    TextView h = text(head, 18, SUBC, false);
+    h.setGravity(Gravity.CENTER);
+    g.addView(h, lp(-2, -2, 0, 0, 0, dp(8)));
+    if (!name.isEmpty()) {
+      TextView n = text(name, 30, Color.WHITE, true);
+      n.setGravity(Gravity.CENTER);
+      n.setMaxLines(2);
+      n.setEllipsize(TextUtils.TruncateAt.END);
+      n.setLetterSpacing(-0.02f);
+      g.addView(n, lp(-2, -2, 0, 0, 0, 0));
+    }
+    root.addView(g, new FrameLayout.LayoutParams(-1, -1));
+    boolean rm = reduceMotion();
+    g.setAlpha(rm ? 1f : 0f);
+    g.setTranslationY(rm ? 0f : dp(14));
+    if (!rm) g.animate().alpha(1f).translationY(0f).setStartDelay(0).setDuration(520).setInterpolator(EASE).start();
   }
 
   private void postFail(final String m) {

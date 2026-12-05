@@ -32,7 +32,14 @@ public class NativeAuthPlugin extends Plugin {
   }
 
   /** Dipanggil LoginActivity setelah login/daftar berhasil: web membuka tab Chat sekali, lalu penanda dihapus. */
-  public static void markFresh(Context c) { sp(c).edit().putBoolean("fresh", true).apply(); }
+  public static void markFresh(Context c) { markFresh(c, null); }
+
+  /** greet = "Welcome back\nNama" (kepala + nama dipisah baris baru); ditampilkan lagi oleh penutup web sampai Chat siap. */
+  public static void markFresh(Context c, String greet) {
+    SharedPreferences.Editor e = sp(c).edit().putBoolean("fresh", true);
+    if (greet != null && !greet.isEmpty()) e.putString("greet", greet); else e.remove("greet");
+    e.apply();
+  }
 
   public static void saveCfg(Context c, String url, String key) {
     sp(c).edit().putString("cfg_url", url).putString("cfg_key", key).apply();
@@ -44,7 +51,7 @@ public class NativeAuthPlugin extends Plugin {
     return (u != null && k != null) ? new String[] { u, k } : null;
   }
 
-  public static void clear(Context c) { sp(c).edit().remove("session").apply(); }
+  public static void clear(Context c) { sp(c).edit().remove("session").remove("fresh").remove("greet").apply(); }
 
   /** Jembatan sinkron untuk web: LnFresh.take() -> true sekali sesudah login/daftar (dibaca sebelum halaman digambar). */
   @Override
@@ -58,6 +65,14 @@ public class NativeAuthPlugin extends Plugin {
           boolean f = p.getBoolean("fresh", false);
           if (f) p.edit().remove("fresh").apply();
           return f;
+        }
+        /** Sapaan sekali pakai untuk penutup web (kosong kalau tidak ada). */
+        @android.webkit.JavascriptInterface
+        public String greet() {
+          SharedPreferences p = sp(c);
+          String g = p.getString("greet", "");
+          if (g != null && !g.isEmpty()) p.edit().remove("greet").apply();
+          return g == null ? "" : g;
         }
       }, "LnFresh");
     } catch (Exception e) { /* tanpa jembatan: jalur async getSession() tetap dipakai */ }
