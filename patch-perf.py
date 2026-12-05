@@ -155,7 +155,7 @@ CSS = r'''<style id="ln-perf-css">
 /* mini player: sembunyi selama belum ada lagu; ruang bawah konten menyesuaikan */
 :root:root:root.ln-android #ln-install-card{display:none!important}
 /* video call: layar kecil bersih, tanpa border merah */
-:root:root:root #vc.mini,:root:root:root #vc.swapped #vc-grid{border:0!important}
+:root:root:root #vc.mini,:root:root:root #vc.swapped #vc-grid,:root:root:root #vc:not(.swapped) #vc-self,:root:root:root #vc.swapped #vc-self{border:0!important}
 /* kartu game yang belum ditata ke grid "Semua game": sembunyikan (cadangan: html.ln-gg-off bila ln-gamegrid.js tak termuat) */
 :root:root:root:not(.ln-gg-off) #room-active-area > :is(#ld-card,#fl-card,#pn-card,#td-card,#ut-card,#pb-card,#hk-card,#bb-card,#pw-card,#jy-card,#lw-card){display:none!important}
 :root:root:root.ln-nomini #ln-mini{display:none!important}
@@ -320,7 +320,7 @@ h = index.read_text(encoding="utf-8")
 if "/*ln-vcbeauty*/" not in h:
     E = [
      # default: beauty ON, pratinjau tidak dicermin
-     ("let fx = { e: 'none', b: 'none', f: 'none', mir: true, flip: false, img: null }",
+     ("let fx = { e: 'none', b: 'none', f: 'none', mir: false, flip: false, img: null }",
       "let fx = { e: 'none', b: 'none', f: 'beauty', mir: false, flip: false, img: null } /*ln-vcbeauty*/"),
      ("const FLT = {\n      none: ['aperture', 'Normal'],",
       "const FLT = {\n      beauty: ['wand-2', 'Beauty'],\n      none: ['aperture', 'Normal'],"),
