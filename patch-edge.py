@@ -9,6 +9,21 @@ root = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "project")
 path = root / "android-overlay" / "MainActivity.java"
 src = path.read_text(encoding="utf-8")
 
+# ---- Notifikasi media: posisi & durasi lagu ----
+# call.getLong() Capacitor hanya menerima nilai bertipe Long, padahal angka dari JS yang muat di 32-bit dibaca sebagai Integer
+# -> pos/dur selalu jatuh ke default (-1 / 0) dan notifikasi tidak punya waktu. optLong() menerima Integer, Long, maupun Double.
+bp = root / "android-overlay" / "BackgroundPlayPlugin.java"
+if bp.exists():
+    t0 = bp.read_text(encoding="utf-8")
+    t1 = t0.replace('call.getLong("pos", -1L)', 'call.getData().optLong("pos", -1L)').replace('call.getLong("dur", 0L)', 'call.getData().optLong("dur", 0L)')
+    if t1 != t0:
+        bp.write_text(t1, encoding="utf-8")
+        print("patch-edge: posisi/durasi notifikasi media dibaca dengan optLong.")
+    else:
+        print("patch-edge: BackgroundPlayPlugin posisi/durasi sudah beres atau berubah (dilewati).")
+else:
+    print("::warning::patch-edge: android-overlay/BackgroundPlayPlugin.java tidak ada")
+
 if "private void edge()" in src:
     print("patch-edge: sudah terpasang, dilewati.")
     raise SystemExit(0)
@@ -27,7 +42,7 @@ swap("import androidx.core.view.WindowCompat;\n",
 
 # 2) onCreate: edge-to-edge + status bar & navigasi bawah tetap tampil
 swap("    cutout(true);\n    bars(false);\n    try { wv.getSettings()",
-     "    edge();\n    cutout(true);\n    chrome();\n    try { wv.getSettings()")
+     "    edge();\n    cutout(true);\n    chrome();\n    lnBars(wv);\n    try { wv.getSettings()")
 
 # 3) fokus kembali: bilah navigasi tetap tampil (kecuali sedang video layar penuh)
 swap("if (hasFocus) bars(false); }",
@@ -38,7 +53,27 @@ swap("    WindowCompat.setDecorFitsSystemWindows(getWindow(), true);\n    bars(f
      "    edge();\n    chrome();\n  }")
 
 # 5) fungsi baru
-NEW = r'''  // Edge-to-edge: isi app sampai ke area poni/status bar. Bilah navigasi Android tetap tampil;
+NEW = r'''  // Warna pita status bar (atas) & area gestur (bawah) bisa diganti halaman lewat window.LNBars.set('#atas', '#bawah').
+  // Dipakai tab Chat supaya pita atas menyatu dengan header seperti WhatsApp (bukan pita hitam).
+  private void lnBars(final WebView w) {
+    try {
+      w.addJavascriptInterface(new Object() {
+        @android.webkit.JavascriptInterface public void set(final String top, final String bottom) {
+          runOnUiThread(new Runnable() { @Override public void run() {
+            try {
+              int t = Color.parseColor(top), b = Color.parseColor(bottom);
+              android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, new int[] { t, b });
+              getWindow().getDecorView().setBackground(g);
+              getWindow().setNavigationBarColor(b);
+            } catch (Exception e) {}
+          }});
+        }
+      }, "LNBars");
+    } catch (Exception e) {}
+  }
+
+  // Edge-to-edge: isi app sampai ke area poni/status bar. Bilah navigasi Android tetap tampil;
   // tinggi bilah (dan keyboard) dijadikan padding bawah supaya isi app tidak tertutup.
   private void edge() {
     final android.view.Window w = getWindow();
