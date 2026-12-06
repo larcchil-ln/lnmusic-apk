@@ -51,7 +51,7 @@ n0 = len(h)
 
 # Urutan ASLI di index.html (gamegrid harus paling akhir karena menata kartu game yang dibuat game lain)
 GAMES = ["ln-game.js", "ln-draw.js", "ln-flappy.js", "ln-pernah.js", "ln-tod.js", "ln-ular.js",
-         "ln-hockey.js", "ln-blockbuster.js", "ln-pesawat.js", "ln-juleha.js", "ln-ludow.js", "ln-photobooth-fx.js", "ln-photobooth.js", "ln-gamegrid.js"]
+         "ln-hockey.js", "ln-blockbuster.js", "ln-zfruit.js", "ln-pesawat.js", "ln-juleha.js", "ln-ludow.js", "ln-photobooth-fx.js", "ln-photobooth.js", "ln-gamegrid.js"]
 RECV = ["lnGameRecv", "lnDrawRecv", "lnFlappyRecv", "lnPernahRecv", "lnTodRecv", "lnUlarRecv",
         "lnHockeyRecv", "lnLudowRecv", "lnPhotoRecv"]
 
@@ -203,7 +203,7 @@ CSS = r'''<style id="ln-perf-css">
 /* video call: layar kecil bersih, tanpa border merah */
 :root:root:root #vc.mini,:root:root:root #vc.swapped #vc-grid{border:0!important}
 /* kartu game yang belum ditata ke grid "Semua game": sembunyikan (cadangan: html.ln-gg-off bila ln-gamegrid.js tak termuat) */
-:root:root:root:not(.ln-gg-off) #room-active-area > :is(#ld-card,#fl-card,#pn-card,#td-card,#ut-card,#pb-card,#hk-card,#bb-card,#pw-card,#jy-card,#lw-card){display:none!important}
+:root:root:root:not(.ln-gg-off) #room-active-area > :is(#ld-card,#fl-card,#pn-card,#td-card,#ut-card,#pb-card,#hk-card,#bb-card,#zf-card,#pw-card,#jy-card,#lw-card){display:none!important}
 :root:root:root.ln-nomini #ln-mini{display:none!important}
 :root:root:root.ln-android.ln-nomini main{padding-bottom:calc(var(--a-nav-h,64px) + 28px + env(safe-area-inset-bottom))!important}
 </style>
