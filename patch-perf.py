@@ -315,6 +315,39 @@ if "ln-mini-auto" not in h:
     else:
         print("::warning::patch-perf: </body> tidak ditemukan, auto-hide mini dilewati")
 
+# ---------------------------------------------------------------- 5b) geser ke atas pada mini player = buka layar penuh
+h = index.read_text(encoding="utf-8")
+if "ln-mini-swipe" not in h:
+    SWIPE = r"""<script id="ln-mini-swipe">(function(){
+  var css = document.createElement('style');
+  css.textContent = ':root:root:root.ln-android #ln-mini,:root:root:root.ln-android #ln-v2-mini{touch-action:none}';
+  document.head.appendChild(css);
+  var x0 = 0, y0 = 0, t0 = 0, bar = null;
+  function barOf(t){ return t && t.closest ? t.closest('#ln-mini, #ln-v2-mini') : null; }
+  document.addEventListener('touchstart', function(e){
+    var t = e.target; bar = barOf(t);
+    if (!bar || e.touches.length !== 1 || (t.closest && t.closest('input[type=range]'))) { bar = null; return; }
+    x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = Date.now();
+  }, { passive: true });
+  document.addEventListener('touchend', function(e){
+    if (!bar) return; var b = bar; bar = null;
+    var c = e.changedTouches[0], dx = c.clientX - x0, dy = c.clientY - y0;
+    if (dy > -36 || Math.abs(dx) > Math.abs(dy) * .8 || Date.now() - t0 > 700) return;
+    try { navigator.vibrate && navigator.vibrate(6); } catch (x) {}
+    if (b.id === 'ln-v2-mini') { var a = document.getElementById('ln-v2-mart'); if (a) a.click(); }   // Offline: sama dengan mengetuk cover
+    else { try { openFullscreenPlayer(); } catch (x) {} }                                              // Online
+  }, { passive: true });
+  document.addEventListener('touchcancel', function(){ bar = null; }, { passive: true });
+})();</script>
+"""
+    k = h.rfind("</body>")
+    if k >= 0:
+        h = h[:k] + SWIPE + h[k:]
+        index.write_text(h, encoding="utf-8")
+        print("patch-perf: geser ke atas mini player (Online & Offline) -> layar penuh")
+    else:
+        print("::warning::patch-perf: </body> tidak ditemukan, gestur geser mini player dilewati")
+
 # ---------------------------------------------------------------- 6) wallpaper layar panggilan di Chat
 # chat.html: #cl (layar call) memakai icons/wp-default.jpg. Nama baru dipakai supaya tidak tertahan cache lama.
 import shutil
