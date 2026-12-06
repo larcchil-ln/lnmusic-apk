@@ -126,8 +126,8 @@ CSS = r'''<style id="ln-perf-css">
 :root:root:root.ln-android .ln-offline-player,
 :root:root:root.ln-android .lf-pill.ghost,
 :root:root:root.ln-android .lf-count{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
-:root:root:root.ln-android{--a-nav-h:64px}
-:root:root:root.ln-android{--ln-bar:rgba(16,27,21,.9)}
+:root:root:root.ln-android{--a-nav-h:58px}
+:root:root:root.ln-android{--ln-bar:rgba(18,18,18,.9)}
 :root:root:root.ln-android #ln-mnav{background:var(--ln-bar)!important;border:0!important;box-shadow:none!important;contain:layout paint style}
 :root:root:root.ln-android.ln-nomini #ln-mnav{border-top:1px solid rgba(255,255,255,.07)!important}
 /* penanda tab aktif: garis hijau tipis di tepi atas (kotak, tanpa sudut membulat) */
@@ -157,7 +157,9 @@ CSS = r'''<style id="ln-perf-css">
 :root:root:root.ln-android #ln-mini #player-artist,
 :root:root:root.ln-android #ln-mini #player-source-badge{pointer-events:none!important;-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important}
 :root:root:root.ln-android #ln-mnav .mnav{padding:0!important;align-items:center!important;justify-content:center!important}
-:root:root:root.ln-android #ln-mnav .mnav .ic{width:36px!important;height:36px!important;stroke-width:1.9!important}
+:root:root:root.ln-android #ln-mnav .mnav .ic{width:31px!important;height:31px!important;stroke-width:1.9!important}
+/* badge Chat: di sudut kanan-atas ikon, di bawah garis penanda tab aktif */
+:root:root:root.ln-android #mob-nav-chat .ln-cb{top:7px!important;left:calc(50% + 7px)!important;right:auto!important}
 :root:root:root.ln-android #ln-appbar{background:#0b130e!important}
 :root:root:root.ln-android .lf-pill.ghost{background:rgba(40,52,45,.95)!important}
 :root:root:root.ln-android .lf-count{background:rgba(0,0,0,.7)!important}
