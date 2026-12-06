@@ -127,19 +127,31 @@ CSS = r'''<style id="ln-perf-css">
 :root:root:root.ln-android .lf-pill.ghost,
 :root:root:root.ln-android .lf-count{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
 :root:root:root.ln-android{--a-nav-h:64px}
-:root:root:root.ln-android #ln-mnav{background:linear-gradient(to top,rgba(0,0,0,.78) 0%,rgba(0,0,0,.42) 60%,rgba(0,0,0,0) 100%)!important;border:0!important;box-shadow:none!important;contain:layout paint style}
-:root:root:root.ln-android.ln-nomini #ln-mnav{border:0!important}
+:root:root:root.ln-android{--ln-bar:rgba(16,27,21,.9)}
+:root:root:root.ln-android #ln-mnav{background:var(--ln-bar)!important;border:0!important;box-shadow:none!important;contain:layout paint style}
+:root:root:root.ln-android.ln-nomini #ln-mnav{border-top:1px solid rgba(255,255,255,.07)!important}
+/* penanda tab aktif: garis hijau tipis di tepi atas (kotak, tanpa sudut membulat) */
+:root:root:root.ln-android #ln-mnav .mnav{position:relative}
+:root:root:root.ln-android #ln-mnav .mnav:is(.on,.text-rose-400,.text-rose-300)::after{content:""!important;display:block!important;position:absolute;top:0;left:50%;width:28px;height:3px;margin-left:-14px;background:#22d36a;border-radius:0}
 /* mini player: kartu melayang sendiri, ada jarak & garis tepi supaya tidak menyatu dengan nav */
-:root:root:root.ln-android #ln-mini{background:#14231a!important;bottom:calc(var(--a-nav-h) + env(safe-area-inset-bottom))!important;left:0!important;right:0!important;border:0!important;border-top:1px solid rgba(110,255,170,.18)!important;border-bottom:1px solid rgba(255,255,255,.06)!important;border-radius:0!important;box-shadow:none!important;contain:layout style}
+:root:root:root.ln-android #ln-mini{background:var(--ln-bar)!important;bottom:calc(var(--a-nav-h) + env(safe-area-inset-bottom))!important;left:0!important;right:0!important;border:0!important;border-top:1px solid rgba(110,255,170,.18)!important;border-bottom:1px solid rgba(255,255,255,.06)!important;border-radius:0!important;box-shadow:none!important;contain:layout style}
 :root:root:root.ln-android #ln-mini #player-thumb,
 :root:root:root.ln-android #ln-mini div[onclick="openFullscreenPlayer()"]{border-radius:0!important}
 /* mini player tab Offline: sama seperti mini player utama (kotak, penuh lebar, menempel di atas nav) */
 :root:root:root.ln-android #ln-offline-player,
-:root:root:root.ln-android .ln-offline-player{background:#14231a!important;bottom:calc(var(--a-nav-h) + env(safe-area-inset-bottom))!important;left:0!important;right:0!important;width:auto!important;max-width:none!important;margin:0!important;border:0!important;border-top:1px solid rgba(110,255,170,.18)!important;border-bottom:1px solid rgba(255,255,255,.06)!important;border-radius:0!important;box-shadow:none!important;contain:layout style}
+:root:root:root.ln-android .ln-offline-player{background:var(--ln-bar)!important;bottom:calc(var(--a-nav-h) + env(safe-area-inset-bottom))!important;left:0!important;right:0!important;width:auto!important;max-width:none!important;margin:0!important;border:0!important;border-top:1px solid rgba(110,255,170,.18)!important;border-bottom:1px solid rgba(255,255,255,.06)!important;border-radius:0!important;box-shadow:none!important;contain:layout style}
 :root:root:root.ln-android .ln-offline-player .ln-player-art,
 :root:root:root.ln-android .ln-offline-player .ln-player-top>button,
 :root:root:root.ln-android .ln-offline-player .ln-player-top .ln-player-expand{border-radius:0!important}
 :root:root:root.ln-android .ln-offline-player .ln-player-meta{pointer-events:none!important;-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important}
+/* mini player tab Offline (ln-offline-v2.js, #ln-v2-mini): sama persis dengan mini player utama, warna mood cover dimatikan */
+:root:root:root.ln-android #ln-v2-mini{background:var(--ln-bar)!important;background-image:none!important;bottom:calc(var(--a-nav-h) + env(safe-area-inset-bottom))!important;left:0!important;right:0!important;border:0!important;border-top:1px solid rgba(110,255,170,.18)!important;border-bottom:1px solid rgba(255,255,255,.06)!important;border-radius:0!important;box-shadow:none!important;transition:none!important;contain:layout style}
+:root:root:root.ln-android #ln-v2-mini .v2-art,
+:root:root:root.ln-android #ln-v2-mini .v2-art *{border-radius:0!important}
+:root:root:root.ln-android #ln-v2-mini #ln-v2-mp{background:#22d36a!important;color:#04210f!important}
+:root:root:root.ln-android #ln-v2-mini .v2-bar u{background:#22d36a!important}
+:root:root:root.ln-android #ln-v2-mini .v2-ri small{color:#93a59a!important}
+:root:root:root.ln-android #ln-v2-mini .v2-ri{pointer-events:none!important;-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important}
 /* judul & artis di mini player hanya teks: tidak bisa diketuk / diseleksi */
 :root:root:root.ln-android #ln-mini #player-title,
 :root:root:root.ln-android #ln-mini #player-artist,
@@ -244,6 +256,20 @@ if ou.exists():
         print("patch-perf: mini player Offline -> hanya cover membuka layar penuh")
     else:
         print("::warning::patch-perf: pola ln-offline-ui.js tidak ditemukan, dilewati")
+
+# ---------------------------------------------------------------- 3c) ln-offline-v2.js: mini player Offline, hanya cover membuka layar penuh
+o2 = root / "www" / "ln-offline-v2.js"
+if o2.exists():
+    f = o2.read_text(encoding="utf-8")
+    A = '<div class="v2-mini-main" data-act="np"><span class="v2-art" id="ln-v2-mart">'
+    B = '<div class="v2-mini-main"><span class="v2-art" id="ln-v2-mart" data-act="np">'
+    if B in f:
+        print("patch-perf: ln-offline-v2.js sudah dipatch")
+    elif A in f:
+        o2.write_text(f.replace(A, B), encoding="utf-8")
+        print("patch-perf: mini player Offline (v2) -> hanya cover membuka layar penuh")
+    else:
+        print("::warning::patch-perf: markup mini player ln-offline-v2.js tidak cocok, dilewati")
 
 # ---------------------------------------------------------------- 4) ln-nav.js: tanpa paksa-reflow + fade tiap pindah tab
 nv = root / "www" / "ln-nav.js"
