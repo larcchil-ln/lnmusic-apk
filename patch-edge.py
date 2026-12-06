@@ -53,10 +53,14 @@ NEW = r'''  // Edge-to-edge: isi app sampai ke area poni/status bar. Bilah navig
     final View root = findViewById(android.R.id.content);
     if (root == null) return;
     ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
-      Insets i = insets.getInsets(WindowInsetsCompat.Type.navigationBars() | WindowInsetsCompat.Type.ime() | WindowInsetsCompat.Type.displayCutout());
-      v.setPadding(i.left, 0, i.right, i.bottom);
-      // bilah navigasi sudah jadi padding: jangan teruskan ke WebView (env(safe-area-inset-bottom) jadi 0, tidak dobel)
-      return new WindowInsetsCompat.Builder(insets).setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.NONE).build();
+      Insets i = insets.getInsets(WindowInsetsCompat.Type.statusBars() | WindowInsetsCompat.Type.navigationBars() | WindowInsetsCompat.Type.ime() | WindowInsetsCompat.Type.displayCutout());
+      v.setPadding(i.left, i.top, i.right, i.bottom);   // status bar + poni jadi padding atas: isi app mulai TEPAT di bawah jam/sinyal
+      // status bar, poni & bilah navigasi sudah jadi padding: jangan teruskan ke WebView (env(safe-area-inset-*) jadi 0, tidak dobel)
+      return new WindowInsetsCompat.Builder(insets)
+        .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.NONE)
+        .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.NONE)
+        .setDisplayCutout(null)
+        .build();
     });
     ViewCompat.requestApplyInsets(root);
   }
