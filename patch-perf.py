@@ -126,9 +126,15 @@ CSS = r'''<style id="ln-perf-css">
 :root:root:root.ln-android .ln-offline-player,
 :root:root:root.ln-android .lf-pill.ghost,
 :root:root:root.ln-android .lf-count{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
-:root:root:root.ln-android #ln-mnav{background:rgba(14,26,19,.66)!important;border-top-color:rgba(110,255,170,.14)!important}
+:root:root:root.ln-android{--a-nav-h:52px}
+:root:root:root.ln-android #ln-mnav,
+:root:root:root.ln-android #ln-mini{background:#0d1812!important}
+:root:root:root.ln-android #ln-mnav{border-top:0!important}
+:root:root:root.ln-android.ln-nomini #ln-mnav{border-top:1px solid rgba(255,255,255,.08)!important}
+:root:root:root.ln-android #ln-mini{bottom:calc(var(--a-nav-h) + env(safe-area-inset-bottom))!important;left:0!important;right:0!important;border:0!important;border-top:1px solid rgba(110,255,170,.14)!important;border-radius:20px 20px 0 0!important;box-shadow:none!important}
+:root:root:root.ln-android #ln-mnav .mnav{padding:7px 0 0!important}
+:root:root:root.ln-android #ln-mnav .mnav .ic{width:27px!important;height:27px!important}
 :root:root:root.ln-android #ln-appbar{background:#0b130e!important}
-:root:root:root.ln-android #ln-mini{background:#0e1812!important}
 :root:root:root.ln-android .lf-pill.ghost{background:rgba(40,52,45,.95)!important}
 :root:root:root.ln-android .lf-count{background:rgba(0,0,0,.7)!important}
 /* pindah tab: tampil seketika (fade 140ms terasa seperti jeda) */
@@ -155,7 +161,7 @@ CSS = r'''<style id="ln-perf-css">
 /* mini player: sembunyi selama belum ada lagu; ruang bawah konten menyesuaikan */
 :root:root:root.ln-android #ln-install-card{display:none!important}
 /* video call: layar kecil bersih, tanpa border merah */
-:root:root:root #vc.mini,:root:root:root #vc.swapped #vc-grid,:root:root:root #vc:not(.swapped) #vc-self,:root:root:root #vc.swapped #vc-self{border:0!important}
+:root:root:root #vc.mini,:root:root:root #vc.swapped #vc-grid{border:0!important}
 /* kartu game yang belum ditata ke grid "Semua game": sembunyikan (cadangan: html.ln-gg-off bila ln-gamegrid.js tak termuat) */
 :root:root:root:not(.ln-gg-off) #room-active-area > :is(#ld-card,#fl-card,#pn-card,#td-card,#ut-card,#pb-card,#hk-card,#bb-card,#pw-card,#jy-card,#lw-card){display:none!important}
 :root:root:root.ln-nomini #ln-mini{display:none!important}
@@ -320,7 +326,7 @@ h = index.read_text(encoding="utf-8")
 if "/*ln-vcbeauty*/" not in h:
     E = [
      # default: beauty ON, pratinjau tidak dicermin
-     ("let fx = { e: 'none', b: 'none', f: 'none', mir: false, flip: false, img: null }",
+     ("let fx = { e: 'none', b: 'none', f: 'none', mir: true, flip: false, img: null }",
       "let fx = { e: 'none', b: 'none', f: 'beauty', mir: false, flip: false, img: null } /*ln-vcbeauty*/"),
      ("const FLT = {\n      none: ['aperture', 'Normal'],",
       "const FLT = {\n      beauty: ['wand-2', 'Beauty'],\n      none: ['aperture', 'Normal'],"),
