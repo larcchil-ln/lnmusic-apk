@@ -152,6 +152,18 @@ CSS = r'''<style id="ln-perf-css">
 :root:root:root.ln-android #ln-v2-mini .v2-bar u{background:#22d36a!important}
 :root:root:root.ln-android #ln-v2-mini .v2-ri small{color:#93a59a!important}
 :root:root:root.ln-android #ln-v2-mini .v2-ri{pointer-events:none!important;-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important}
+/* tab Room: kartu header "Koneksi Realtime / Dengerin Musik & Nonton Film Bareng" disembunyikan; "Room Aktif" dipindah ke bawah tile "Room Kita" */
+:root:root:root.ln-android #ln-together-head{display:none!important}
+:root:root:root.ln-android #lr-start.lb > #ln-live{order:6!important;margin:0!important}
+/* dalam room: tombol ubah nama = ikon edit modern (square-pen), tombol keluar room = tampil langsung di header (di luar menu titik tiga), gaya modern + ikon */
+:root:root:root.ln-android #btn-rename-room{width:34px;height:34px;padding:0!important;border-radius:11px!important;background:rgba(255,255,255,.07)!important;border:1px solid rgba(255,255,255,.12)!important;color:#e8f5ee!important;transition:background .15s,color .15s,transform .12s;-webkit-tap-highlight-color:transparent}
+:root:root:root.ln-android #btn-rename-room:not(.hidden){display:inline-grid;place-items:center}
+:root:root:root.ln-android #btn-rename-room svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+:root:root:root.ln-android #btn-rename-room:active{transform:scale(.92);background:rgba(34,211,106,.16)!important;color:#22d36a!important;border-color:rgba(34,211,106,.4)!important}
+:root:root:root.ln-android #btn-leave-room{display:inline-flex!important;align-items:center;gap:8px;height:44px;margin:0;padding:0 14px!important;border-radius:14px!important;font-size:.82rem!important;font-weight:700!important;white-space:nowrap;color:#ff7b8c!important;background:rgba(255,77,100,.12)!important;border:1px solid rgba(255,77,100,.3)!important;-webkit-tap-highlight-color:transparent;transition:background .15s,transform .12s}
+:root:root:root.ln-android .lr-actions{flex-wrap:wrap!important}
+:root:root:root.ln-android #btn-leave-room::before{content:"";flex:none;width:18px;height:18px;background:currentColor;-webkit-mask:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4'/><path d='m16 17 5-5-5-5'/><path d='M21 12H9'/></svg>") center/contain no-repeat;mask:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4'/><path d='m16 17 5-5-5-5'/><path d='M21 12H9'/></svg>") center/contain no-repeat}
+:root:root:root.ln-android #btn-leave-room:active{background:rgba(255,77,100,.24)!important;transform:scale(.98)}
 /* judul & artis di mini player hanya teks: tidak bisa diketuk / diseleksi */
 :root:root:root.ln-android #ln-mini #player-title,
 :root:root:root.ln-android #ln-mini #player-artist,
@@ -220,6 +232,19 @@ elif h.count(TI_OLD) == 1 and h.count(TH_OLD) == 1:
     print("patch-perf: judul/artis mini player tidak bisa diketuk (hanya cover -> layar penuh)")
 else:
     print("::warning::patch-perf: markup mini player tidak cocok, penguncian klik teks dilewati")
+
+# ---------------------------------------------------------------- 2c) dalam room: tombol "Ubah nama" -> ikon edit modern
+RN_OLD = 'text-[11px] font-bold text-white">\u270f\ufe0f Ubah nama</button>'
+RN_NEW = ('text-[11px] font-bold text-white" aria-label="Ubah nama room"><svg viewBox="0 0 24 24" aria-hidden="true">'
+          '<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>'
+          '<path d="M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4Z"/></svg></button>')
+if 'aria-label="Ubah nama room"><svg' in h:
+    print("patch-perf: ikon ubah nama room sudah dipasang")
+elif h.count(RN_OLD) == 1:
+    h = h.replace(RN_OLD, RN_NEW)
+    print("patch-perf: tombol Ubah nama room -> ikon edit modern")
+else:
+    print("::warning::patch-perf: tombol Ubah nama room tidak cocok, dilewati")
 
 # ---------------------------------------------------------------- 3) beranda tidak dibangun ulang tiap pindah tab
 # ln-float.js memanggil render(true) 30 ms setelah SETIAP kembali ke Beranda: seluruh innerHTML beranda
@@ -347,6 +372,60 @@ if "ln-mini-swipe" not in h:
         print("patch-perf: geser ke atas mini player (Online & Offline) -> layar penuh")
     else:
         print("::warning::patch-perf: </body> tidak ditemukan, gestur geser mini player dilewati")
+
+# ---------------------------------------------------------------- 5c) tab Room: "Room Aktif" dipindah ke bawah tile "Room Kita"
+h = index.read_text(encoding="utf-8")
+if "ln-room-order" not in h:
+    ROOM = r"""<script id="ln-room-order">(function(){
+  // Room Aktif (#ln-live) dibuat ln-live.js di atas area masuk room; pindahkan tepat di bawah tile "Room Kita" (.lb-tile)
+  function place() {
+    var lb = document.getElementById('lr-start'), live = document.getElementById('ln-live'), tile = lb && lb.querySelector('.lb-tile');
+    if (!lb || !live || !tile) return false;
+    if (live.previousElementSibling !== tile) tile.insertAdjacentElement('afterend', live);
+    return true;
+  }
+  var n = 0, t = setInterval(function () { if ((place() && n > 3) || ++n > 60) clearInterval(t); }, 400);
+  // dalam room: tombol Keluar dikeluarkan dari menu titik tiga, tampil langsung di header (sebelum ln-redesign memindahkannya ke menu, lalu dikembalikan)
+  function leaveOut() {
+    var b = document.getElementById('btn-leave-room'), area = document.getElementById('room-active-area');
+    if (!b || !area) return;
+    var head = area.firstElementChild, acts = head && head.lastElementChild;
+    if (!acts || !b.closest('.lr-menu')) return;
+    acts.appendChild(b);
+  }
+  var ra = document.getElementById('room-active-area');
+  if (ra) {
+    new MutationObserver(leaveOut).observe(ra, { attributes: true, attributeFilter: ['data-lr', 'class'] });
+    leaveOut();
+  }
+  // buka tab Room: selalu tampil di teks "Bareng" (bukan melanjutkan posisi scroll lama)
+  function toTop() {
+    var a = document.getElementById('room-setup-area'); if (!a || a.classList.contains('hidden')) return;   // sedang di dalam room: jangan digeser
+    var e = document.querySelector('#lr-start .lb-top'); if (!e) return;
+    var ab = document.getElementById('ln-appbar'), off = 8;
+    if (ab && getComputedStyle(ab).display !== 'none') off += ab.getBoundingClientRect().bottom;
+    var y = Math.max(0, e.getBoundingClientRect().top + (window.pageYOffset || 0) - off);
+    try { window.scrollTo({ top: y, behavior: 'instant' }); } catch (x) { window.scrollTo(0, y); }
+  }
+  function hook() {
+    return window.lnWrapOnce && window.lnWrapOnce('switchTab', 'room-top', function (orig) {
+      return function (tab) {
+        var r = orig.apply(this, arguments);
+        if (tab === 'together') { place(); setTimeout(toTop, 30); setTimeout(toTop, 120); }
+        return r;
+      };
+    });
+  }
+  if (!hook()) { var k = 0, w = setInterval(function () { if (hook() || ++k > 40) clearInterval(w); }, 250); }
+})();</script>
+"""
+    k = h.rfind("</body>")
+    if k >= 0:
+        h = h[:k] + ROOM + h[k:]
+        index.write_text(h, encoding="utf-8")
+        print("patch-perf: tab Room -> kartu header disembunyikan, Room Aktif di bawah tile Room Kita, buka tab = ke teks Bareng")
+    else:
+        print("::warning::patch-perf: </body> tidak ditemukan, penataan tab Room dilewati")
 
 # ---------------------------------------------------------------- 6) wallpaper layar panggilan di Chat
 # chat.html: #cl (layar call) memakai icons/wp-default.jpg. Nama baru dipakai supaya tidak tertahan cache lama.
