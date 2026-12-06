@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""LNMusic: app fullscreen sampai ke area poni/status bar, tapi bilah navigasi Android
+"""LNMusic: app edge-to-edge sampai ke area poni; status bar (jam/sinyal/baterai) dan bilah navigasi Android
 (Back / Home / Recents) tetap terlihat dan TIDAK menutupi isi app.
 Dijalankan setelah patch-push.py, mengubah android-overlay/MainActivity.java."""
 import pathlib
@@ -25,7 +25,7 @@ def swap(old, new):
 swap("import androidx.core.view.WindowCompat;\n",
      "import androidx.core.graphics.Insets;\nimport androidx.core.view.ViewCompat;\nimport androidx.core.view.WindowCompat;\n")
 
-# 2) onCreate: edge-to-edge + hanya status bar yang disembunyikan
+# 2) onCreate: edge-to-edge + status bar & navigasi bawah tetap tampil
 swap("    cutout(true);\n    bars(false);\n    try { wv.getSettings()",
      "    edge();\n    cutout(true);\n    chrome();\n    try { wv.getSettings()")
 
@@ -61,16 +61,26 @@ NEW = r'''  // Edge-to-edge: isi app sampai ke area poni/status bar. Bilah navig
     ViewCompat.requestApplyInsets(root);
   }
 
-  // Sembunyikan status bar saja (swipe dari atas untuk memunculkan sementara); navigasi bawah tetap ada
+  // Status bar (jam, sinyal, baterai) DAN navigasi bawah tetap tampil. Status bar transparan di atas isi app,
+  // ikonnya putih; tinggi bar sampai ke WebView lewat env(safe-area-inset-top) sehingga header app turun di bawahnya.
   private void chrome() {
     WindowInsetsControllerCompat c = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
     c.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-    c.hide(WindowInsetsCompat.Type.statusBars());
+    try { c.setAppearanceLightStatusBars(false); } catch (Exception e) {}
+    c.show(WindowInsetsCompat.Type.statusBars());
     c.show(WindowInsetsCompat.Type.navigationBars());
   }
 
 '''
 swap("  // Isi sampai ke area poni/kamera saat layar penuh\n", NEW + "  // Isi sampai ke area poni/kamera saat layar penuh\n")
+
+# 6) fullscreen video YouTube: paksa putar ke landscape (tidak tergantung kunci rotasi HP), kembali normal saat keluar
+swap("        wv.setVisibility(View.GONE);\n        bars(false);\n      }\n",
+     "        wv.setVisibility(View.GONE);\n        bars(false);\n"
+     "        try { setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE); } catch (Exception e) {}\n      }\n")
+swap("    getBridge().getWebView().setVisibility(View.VISIBLE);\n",
+     "    getBridge().getWebView().setVisibility(View.VISIBLE);\n"
+     "    try { setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED); } catch (Exception e) {}\n")
 
 path.write_text(src, encoding="utf-8")
 print("patch-edge: fullscreen tanpa poni + navigasi Android tetap terlihat.")
