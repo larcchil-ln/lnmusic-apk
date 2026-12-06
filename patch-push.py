@@ -79,7 +79,7 @@ public class LnFcmService extends FirebaseMessagingService {
     } else if ("sbchat".equals(type)) {                         // pesan chat (Supabase): tampil hanya kalau app tidak sedang dibuka
       if (!LnPushPlugin.fg) {
         String scid = d.get("cid") == null ? "" : d.get("cid");
-        showSbChat(c, name, d.get("body") == null ? "" : d.get("body"), scid);
+        showSbChat(c, name, d.get("body") == null ? "" : d.get("body"), scid, d.get("mt"), d.get("img"));
         if (scid.length() > 0) LnSbApi.call(c, "ack", scid, "");   // centang dua (terkirim) langsung, walau app tertutup
       }
     } else if ("sbcall".equals(type)) {                         // telepon suara chat Supabase: dering layar penuh hanya kalau app tidak sedang dibuka
@@ -228,13 +228,13 @@ public class LnFcmService extends FirebaseMessagingService {
   static synchronized NotificationCompat.MessagingStyle convo(String key, String name, String text, boolean mine) {
     long now = System.currentTimeMillis();
     java.util.ArrayList<Object[]> l = THREAD.get(key);
-    if (l == null || l.isEmpty() || now - ((Long) l.get(l.size() - 1)[1]).longValue() > 20 * 60 * 1000L) {
+    if (l == null || l.isEmpty() || now - ((Long) l.get(l.size() - 1)[1]).longValue() > 10 * 60 * 1000L) {
       l = new java.util.ArrayList<Object[]>();
       THREAD.put(key, l);
     }
     if (name != null && name.length() > 0) NAMES.put(key, name);
     l.add(new Object[] { text, Long.valueOf(now), Boolean.valueOf(mine) });
-    while (l.size() > 6) l.remove(0);
+    while (l.size() > 3) l.remove(0);   // maksimal 3 pesan terakhir bertumpuk
     String nm = NAMES.get(key);
     if (nm == null) nm = "Pasanganmu";
     Person me = new Person.Builder().setName("Kamu").build();
@@ -394,9 +394,34 @@ public class LnFcmService extends FirebaseMessagingService {
       .build();
   }
 
-  static NotificationCompat.Builder sbBuilder(Context c, String name, String cid, NotificationCompat.MessagingStyle style) {
+  // Jenis pesan -> nama ikon status bar (vektor modern, monokrom). Tak dikenal -> ikon chat biasa.
+  static String mediaIcon(String mt) {
+    if ("photo".equals(mt)) return "ln_stat_photo";
+    if ("sticker".equals(mt)) return "ln_stat_sticker";
+    if ("video".equals(mt) || "vnote".equals(mt)) return "ln_stat_video";
+    if ("voice".equals(mt)) return "ln_stat_mic";
+    if ("audio".equals(mt)) return "ln_stat_audio";
+    if ("file".equals(mt)) return "ln_stat_file";
+    return "ln_stat_chat";
+  }
+
+  // Cadangan kalau server belum mengirim jenis pesan: kenali dari teksnya.
+  // Catatan: gambar biasa & stiker sama-sama '📷 Foto' dari trigger lama, jadi stiker hanya pasti dikenali kalau server mengirim mt=sticker.
+  static String mediaOf(String body, String mt) {
+    if (mt != null && mt.length() > 0) return mt;
+    String t = body == null ? "" : body.toLowerCase();
+    if (t.contains("stiker")) return "sticker";
+    if (t.contains("foto")) return "photo";
+    if (t.contains("catatan video")) return "vnote";
+    if (t.contains("video")) return "video";
+    if (t.contains("pesan suara")) return "voice";
+    if (t.contains("audio")) return "audio";
+    return "text";
+  }
+
+  static NotificationCompat.Builder sbBuilder(Context c, String name, String cid, NotificationCompat.Style style, String mt) {
     return new NotificationCompat.Builder(c, CH_CHAT)
-      .setSmallIcon(ic(c, "ln_stat_chat"))
+      .setSmallIcon(ic(c, mediaIcon(mt)))
       .setColor(GREEN).setColorized(false)
       .setLargeIcon(sbAv(cid, name))
       .setStyle(style)
@@ -408,11 +433,53 @@ public class LnFcmService extends FirebaseMessagingService {
       .addAction(sbReadAction(c, cid));
   }
 
-  static void showSbChat(Context c, String name, String body, String cid) {
+  static NotificationCompat.Builder sbBuilder(Context c, String name, String cid, NotificationCompat.MessagingStyle style) {
+    return sbBuilder(c, name, cid, style, "text");
+  }
+
+  // Unduh gambar pratinjau (foto / stiker) dari tautan sementara yang dikirim server. Gagal -> null (notifikasi teks biasa).
+  static Bitmap fetchPreview(String u) {
+    if (u == null || !u.startsWith("https://")) return null;
+    java.net.HttpURLConnection h = null;
+    try {
+      h = (java.net.HttpURLConnection) new java.net.URL(u).openConnection();
+      h.setConnectTimeout(4000); h.setReadTimeout(6000);
+      if (h.getResponseCode() != 200) return null;
+      java.io.InputStream in = h.getInputStream();
+      java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+      byte[] buf = new byte[16384]; int n, tot = 0;
+      while ((n = in.read(buf)) > 0) { tot += n; if (tot > 6 * 1024 * 1024) return null; bo.write(buf, 0, n); }
+      byte[] raw = bo.toByteArray();
+      android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+      o.inJustDecodeBounds = true;
+      android.graphics.BitmapFactory.decodeByteArray(raw, 0, raw.length, o);
+      int big = Math.max(o.outWidth, o.outHeight), sample = 1;
+      while (big / sample > 1400) sample *= 2;      // jaga memori notifikasi
+      o = new android.graphics.BitmapFactory.Options();
+      o.inSampleSize = sample;
+      return android.graphics.BitmapFactory.decodeByteArray(raw, 0, raw.length, o);
+    } catch (Throwable t) { return null; }
+    finally { try { if (h != null) h.disconnect(); } catch (Throwable t2) { } }
+  }
+
+  static void showSbChat(Context c, String name, String body, String cid, String mt, String img) {
     sbAvLoad(c, cid);
     NotificationManager nm = nm(c);
     sbChannel(nm);
-    NotificationCompat.Builder nb = sbBuilder(c, name, cid, convo(sbKey(cid), name, body, false))
+    String kind = mediaOf(body, mt);
+    NotificationCompat.MessagingStyle thread = convo(sbKey(cid), name, body, false);   // tetap dicatat di riwayat percakapan
+    NotificationCompat.Style style = thread;
+    if (img != null && img.length() > 0 && ("photo".equals(kind) || "sticker".equals(kind))) {
+      Bitmap pic = fetchPreview(img);
+      if (pic != null) {
+        style = new NotificationCompat.BigPictureStyle()
+          .bigPicture(pic)
+          .bigLargeIcon((Bitmap) null)
+          .setBigContentTitle(name)
+          .setSummaryText(body);
+      }
+    }
+    NotificationCompat.Builder nb = sbBuilder(c, name, cid, style, kind)
       .setContentTitle(name).setContentText(body)
       .setDefaults(NotificationCompat.DEFAULT_ALL);
     try { nm.notify("sbchat-" + cid, ID_CHAT, nb.build()); } catch (Throwable t) { }
@@ -427,7 +494,7 @@ public class LnFcmService extends FirebaseMessagingService {
     NotificationCompat.Builder nb;
     if (ok) {
       nb = sbBuilder(c, name, cid, convo(sbKey(cid), null, text == null ? "" : text, true))
-        .setOnlyAlertOnce(true).setTimeoutAfter(60000);
+        .setOnlyAlertOnce(true).setTimeoutAfter(2500);   // balasan terkirim: hilang sendiri
     } else {
       nb = new NotificationCompat.Builder(c, CH_CHAT)
         .setSmallIcon(ic(c, "ln_stat_chat")).setColor(GREEN).setColorized(false)
@@ -438,6 +505,23 @@ public class LnFcmService extends FirebaseMessagingService {
         .setContentIntent(sbOpen(c, cid));
     }
     try { nm.notify("sbchat-" + cid, ID_CHAT, nb.build()); } catch (Throwable t) { }
+    if (ok) dropThread(sbKey(cid));   // pesan berikutnya mulai dari nol, pesan lama tidak muncul lagi
+  }
+
+  static synchronized void dropThread(String key) { THREAD.remove(key); }
+
+  // Semua notifikasi chat dibersihkan saat app dibuka ke depan, supaya tidak menumpuk setelah dibaca.
+  static synchronized void sbClearAll(Context c) {
+    try {
+      THREAD.clear();
+      NotificationManager nm = nm(c);
+      if (Build.VERSION.SDK_INT >= 23) {
+        for (android.service.notification.StatusBarNotification sn : nm.getActiveNotifications()) {
+          String tg = sn.getTag();
+          if (tg != null && (tg.startsWith("sbchat-") || tg.startsWith("chat-") || tg.startsWith("sbmiss-"))) nm.cancel(tg, sn.getId());
+        }
+      }
+    } catch (Throwable t) { }
   }
 
   static synchronized void sbClear(Context c, String cid) {
@@ -473,11 +557,12 @@ public class LnFcmService extends FirebaseMessagingService {
       .setAutoCancel(true)
       .setContentIntent(open(c, 14, null));
     if (ok) {
-      nb.setStyle(convo(who, null, text == null ? "" : text, true)).setCategory(NotificationCompat.CATEGORY_MESSAGE).setTimeoutAfter(5000);
+      nb.setStyle(convo(who, null, text == null ? "" : text, true)).setCategory(NotificationCompat.CATEGORY_MESSAGE).setTimeoutAfter(2500);
     } else {
       nb.setContentTitle("Gagal terkirim").setContentText("Buka LNMusic untuk membalas").setTimeoutAfter(20000);
     }
     try { nm.notify("chat-" + who, ID_CHAT, nb.build()); } catch (Throwable t) { }
+    if (ok) dropThread(who);
   }
 }
 '''
@@ -888,7 +973,8 @@ for name in ["LnFcmService.java", "LnPushPlugin.java", "LnCallReceiver.java", "L
 # ---- Ikon notifikasi (vektor, monokrom) ----
 dr = base / "res/drawable"
 dr.mkdir(parents=True, exist_ok=True)
-for name in ["ln_stat_chat.xml", "ln_stat_call.xml", "ln_ic_reply.xml", "ln_ic_decline.xml"]:
+for name in ["ln_stat_chat.xml", "ln_stat_call.xml", "ln_ic_reply.xml", "ln_ic_decline.xml",
+             "ln_stat_photo.xml", "ln_stat_sticker.xml", "ln_stat_video.xml", "ln_stat_mic.xml", "ln_stat_audio.xml", "ln_stat_file.xml"]:
     shutil.copy("android-overlay/" + name, dr / name)
 
 # ---- AndroidManifest ----
@@ -1245,6 +1331,19 @@ ICONS = {
     "ln_stat_call.xml": "M20.01,15.38c-1.23,0 -2.42,-0.2 -3.53,-0.56c-0.35,-0.12 -0.74,-0.03 -1.01,0.24l-1.57,1.97c-2.83,-1.35 -5.48,-3.9 -6.92,-6.83l1.95,-1.66c0.27,-0.28 0.35,-0.67 0.24,-1.02c-0.37,-1.11 -0.56,-2.3 -0.56,-3.53c0,-0.54 -0.45,-0.99 -0.99,-0.99H4.19C3.65,3 3,3.24 3,3.99C3,13.28 10.73,21 20.01,21c0.71,0 0.99,-0.63 0.99,-1.18v-3.45c0,-0.54 -0.45,-0.99 -0.99,-0.99z",
     "ln_ic_reply.xml": "M3.4,20.4l17.45,-7.48a1,1 0 0 0 0,-1.84L3.4,3.6a0.993,0.993 0 0 0 -1.39,0.91L2,9.12c0,0.5 0.37,0.93 0.87,0.99L17,12L2.87,13.88c-0.5,0.07 -0.87,0.5 -0.87,1l0.01,4.61c0,0.71 0.73,1.2 1.39,0.91z",
     "ln_ic_decline.xml": "M19,6.41L17.59,5 12,10.59 6.41,5 5,6.41 10.59,12 5,17.59 6.41,19 12,13.41 17.59,19 19,17.59 13.41,12z",
+    # --- ikon jenis pesan (sudut membulat, gaya Material You) ---
+    # foto: bingkai + matahari + gunung
+    "ln_stat_photo.xml": "M6,3 H18 A3,3 0 0 1 21,6 V18 A3,3 0 0 1 18,21 H6 A3,3 0 0 1 3,18 V6 A3,3 0 0 1 6,3 Z M8.5,6.8 A1.7,1.7 0 1 0 8.51,6.8 Z M4.8,18 L9.5,12.6 L12.5,15.6 L15,13.1 L19.2,18 Z",
+    # stiker: kotak dengan sudut kanan-bawah terkelupas + wajah senyum
+    "ln_stat_sticker.xml": "M6,3 H18 A3,3 0 0 1 21,6 V13 A8,8 0 0 1 13,21 H6 A3,3 0 0 1 3,18 V6 A3,3 0 0 1 6,3 Z M9,8.8 A1.2,1.2 0 1 0 9.01,8.8 Z M15,8.8 A1.2,1.2 0 1 0 15.01,8.8 Z M8.2,12.6 H15.8 A3.8,3.8 0 0 1 8.2,12.6 Z",
+    # video: kamera
+    "ln_stat_video.xml": "M5,5 H14 A3,3 0 0 1 17,8 V16 A3,3 0 0 1 14,19 H5 A3,3 0 0 1 2,16 V8 A3,3 0 0 1 5,5 Z M18.5,10 L21.4,8.2 A0.8,0.8 0 0 1 22.6,8.9 V15.1 A0.8,0.8 0 0 1 21.4,15.8 L18.5,14 Z",
+    # pesan suara: mikrofon
+    "ln_stat_mic.xml": "M12,2 A3.5,3.5 0 0 1 15.5,5.5 V11.5 A3.5,3.5 0 0 1 8.5,11.5 V5.5 A3.5,3.5 0 0 1 12,2 Z M5,11 H7 A5,5 0 0 0 17,11 H19 A7,7 0 0 1 13,17.92 V21 H11 V17.92 A7,7 0 0 1 5,11 Z",
+    # audio: nada musik
+    "ln_stat_audio.xml": "M12,3 V13.55 C11.41,13.21 10.73,13 10,13 C7.79,13 6,14.79 6,17 C6,19.21 7.79,21 10,21 C12.21,21 14,19.21 14,17 V7 H18 V3 Z",
+    # file: dokumen sudut terlipat + garis teks
+    "ln_stat_file.xml": "M6,2 H13.2 A2,2 0 0 1 14.6,2.6 L19.4,7.4 A2,2 0 0 1 20,8.8 V20 A2,2 0 0 1 18,22 H6 A2,2 0 0 1 4,20 V4 A2,2 0 0 1 6,2 Z M8,13 H16 V14.6 H8 Z M8,16.4 H13 V18 H8 Z",
 }
 for _n, _d in ICONS.items():
     (overlay / _n).write_text(
@@ -1266,6 +1365,6 @@ if "LnPushPlugin" not in ma:
             raise SystemExit("MainActivity berubah, patch push dibatalkan: " + s.strip()[:40])
     ma = ma.replace(reg_old, reg_old + "    registerPlugin(LnPushPlugin.class);\n", 1)
     ma = ma.replace(pause_old, "    super.onPause();\n    LnPushPlugin.fg = false;\n    inBg = true;", 1)
-    ma = ma.replace(resume_old, "@Override public void onResume() { super.onResume(); LnPushPlugin.fg = true; inBg = false;", 1)
+    ma = ma.replace(resume_old, "@Override public void onResume() { super.onResume(); LnPushPlugin.fg = true; inBg = false; LnFcmService.sbClearAll(this);", 1)
     ma_path.write_text(ma, encoding="utf-8")
 print("patch-push: file Java + apply-push.py siap.")

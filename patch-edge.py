@@ -43,8 +43,8 @@ NEW = r'''  // Edge-to-edge: isi app sampai ke area poni/status bar. Bilah navig
   private void edge() {
     final android.view.Window w = getWindow();
     WindowCompat.setDecorFitsSystemWindows(w, false);
-    // warna bilah & latar jendela disamakan dengan warna app (#050706) supaya tidak ada pita hitam di atas/bawah
-    final int appBg = 0xFF050706;
+    // warna bilah & latar jendela disamakan dengan warna app (#000000) supaya tidak ada pita hitam di atas/bawah
+    final int appBg = 0xFF000000;
     try { w.setStatusBarColor(Color.TRANSPARENT); w.setNavigationBarColor(appBg); } catch (Exception e) {}
     try { if (android.os.Build.VERSION.SDK_INT >= 28) w.setNavigationBarDividerColor(Color.TRANSPARENT); } catch (Exception e) {}
     try { if (android.os.Build.VERSION.SDK_INT >= 29) { w.setNavigationBarContrastEnforced(false); w.setStatusBarContrastEnforced(false); } } catch (Exception e) {}
