@@ -1,6 +1,12 @@
 name: Build APK
 on:
   workflow_dispatch:
+    inputs:
+      build_type:
+        description: 'Jenis build'
+        type: choice
+        default: release
+        options: [release, debug]
   push:
     branches: [main]
     paths-ignore:
@@ -123,6 +129,40 @@ jobs:
             echo "::warning::Secret KEYSTORE_BASE64 belum dibuat. APK memakai kunci acak GitHub, jadi TIDAK bisa menimpa APK lama (harus uninstall dulu)."
           fi
 
+          # ---- Build RELEASE: minify + shrink, ditandatangani dengan kunci yang sama seperti debug ----
+          cat >> "$G" <<'EOF'
+
+          android {
+              buildTypes {
+                  release {
+                      minifyEnabled true
+                      shrinkResources true
+                      signingConfig signingConfigs.debug
+                      proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-ln.pro'
+                  }
+              }
+          }
+          EOF
+          cat > app/proguard-ln.pro <<'EOF'
+          # Capacitor + plugin (dipanggil lewat refleksi)
+          -keep class com.getcapacitor.** { *; }
+          -keep public class * extends com.getcapacitor.Plugin { *; }
+          -keep @com.getcapacitor.annotation.CapacitorPlugin public class * {
+              @com.getcapacitor.annotation.PermissionCallback <methods>;
+              @com.getcapacitor.annotation.ActivityCallback <methods>;
+              @com.getcapacitor.PluginMethod public <methods>;
+          }
+          # Kode native LNMusic (login, push, call, share, service musik)
+          -keep class com.lnmusic.app.** { *; }
+          # Jembatan JS <-> Android
+          -keepclassmembers class * { @android.webkit.JavascriptInterface <methods>; }
+          # Firebase / push
+          -keep class com.google.firebase.** { *; }
+          -keep class com.google.android.gms.** { *; }
+          -dontwarn com.google.android.gms.**
+          -keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod
+          EOF
+
       - name: Siapkan mirror Maven (hindari error 429 dari Maven Central)
         run: |
           mkdir -p ~/.gradle/init.d
@@ -155,9 +195,10 @@ jobs:
           systemProp.org.gradle.internal.repository.initial.backoff=2000
           EOF
 
-      - name: Build APK debug
+      - name: Build APK (${{ inputs.build_type || 'release' }})
         working-directory: project/android
         env:
+          BT: ${{ inputs.build_type || 'release' }}
           KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
           KS_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
@@ -166,7 +207,8 @@ jobs:
           for i in 1 2 3; do
             if [ "$i" = "3" ]; then export LN_NO_MIRROR=1; fi
             echo "=== Build percobaan $i ==="
-            if ./gradlew assembleDebug --no-daemon --stacktrace; then exit 0; fi
+            if [ "$BT" = "debug" ]; then TASK=assembleDebug; else TASK="assembleRelease -x lintVitalRelease -x lintVitalAnalyzeRelease"; fi
+            if ./gradlew $TASK --no-daemon --stacktrace; then exit 0; fi
             echo "::warning::Build percobaan $i gagal, mencoba lagi..."
             sleep $((i * 20))
           done
@@ -174,5 +216,8 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: LNMusic-debug-apk
-          path: project/android/app/build/outputs/apk/debug/*.apk
+          name: LNMusic-${{ inputs.build_type || 'release' }}-apk
+          path: |
+            project/android/app/build/outputs/apk/release/*.apk
+            project/android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
