@@ -133,6 +133,13 @@ CSS = r'''<style id="ln-perf-css">
 :root:root:root.ln-android #ln-mini{background:#14231a!important;bottom:calc(var(--a-nav-h) + env(safe-area-inset-bottom))!important;left:0!important;right:0!important;border:0!important;border-top:1px solid rgba(110,255,170,.18)!important;border-bottom:1px solid rgba(255,255,255,.06)!important;border-radius:0!important;box-shadow:none!important;contain:layout style}
 :root:root:root.ln-android #ln-mini #player-thumb,
 :root:root:root.ln-android #ln-mini div[onclick="openFullscreenPlayer()"]{border-radius:0!important}
+/* mini player tab Offline: sama seperti mini player utama (kotak, penuh lebar, menempel di atas nav) */
+:root:root:root.ln-android #ln-offline-player,
+:root:root:root.ln-android .ln-offline-player{background:#14231a!important;bottom:calc(var(--a-nav-h) + env(safe-area-inset-bottom))!important;left:0!important;right:0!important;width:auto!important;max-width:none!important;margin:0!important;border:0!important;border-top:1px solid rgba(110,255,170,.18)!important;border-bottom:1px solid rgba(255,255,255,.06)!important;border-radius:0!important;box-shadow:none!important;contain:layout style}
+:root:root:root.ln-android .ln-offline-player .ln-player-art,
+:root:root:root.ln-android .ln-offline-player .ln-player-top>button,
+:root:root:root.ln-android .ln-offline-player .ln-player-top .ln-player-expand{border-radius:0!important}
+:root:root:root.ln-android .ln-offline-player .ln-player-meta{pointer-events:none!important;-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important}
 /* judul & artis di mini player hanya teks: tidak bisa diketuk / diseleksi */
 :root:root:root.ln-android #ln-mini #player-title,
 :root:root:root.ln-android #ln-mini #player-artist,
@@ -224,6 +231,19 @@ else:
 
 if h != index.read_text(encoding="utf-8"):
     index.write_text(h, encoding="utf-8")   # simpan langkah 1-2 sebelum langkah berikutnya membaca ulang
+
+# ---------------------------------------------------------------- 3b) ln-offline-ui.js: hanya cover membuka layar penuh
+ou = root / "www" / "ln-offline-ui.js"
+if ou.exists():
+    f = ou.read_text(encoding="utf-8")
+    A = "if (e.target.closest('button')) return; open();"
+    if "/*ln-perf-off*/" in f:
+        print("patch-perf: ln-offline-ui.js sudah dipatch")
+    elif A in f:
+        ou.write_text(f.replace(A, "if (!e.target.closest('.ln-player-art')) return; open(); /*ln-perf-off*/"), encoding="utf-8")
+        print("patch-perf: mini player Offline -> hanya cover membuka layar penuh")
+    else:
+        print("::warning::patch-perf: pola ln-offline-ui.js tidak ditemukan, dilewati")
 
 # ---------------------------------------------------------------- 4) ln-nav.js: tanpa paksa-reflow + fade tiap pindah tab
 nv = root / "www" / "ln-nav.js"
