@@ -126,14 +126,19 @@ CSS = r'''<style id="ln-perf-css">
 :root:root:root.ln-android .ln-offline-player,
 :root:root:root.ln-android .lf-pill.ghost,
 :root:root:root.ln-android .lf-count{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
-:root:root:root.ln-android{--a-nav-h:52px}
-:root:root:root.ln-android #ln-mnav,
-:root:root:root.ln-android #ln-mini{background:#0d1812!important}
-:root:root:root.ln-android #ln-mnav{border-top:0!important}
-:root:root:root.ln-android.ln-nomini #ln-mnav{border-top:1px solid rgba(255,255,255,.08)!important}
-:root:root:root.ln-android #ln-mini{bottom:calc(var(--a-nav-h) + env(safe-area-inset-bottom))!important;left:0!important;right:0!important;border:0!important;border-top:1px solid rgba(110,255,170,.14)!important;border-radius:20px 20px 0 0!important;box-shadow:none!important}
-:root:root:root.ln-android #ln-mnav .mnav{padding:7px 0 0!important}
-:root:root:root.ln-android #ln-mnav .mnav .ic{width:27px!important;height:27px!important}
+:root:root:root.ln-android{--a-nav-h:64px}
+:root:root:root.ln-android #ln-mnav{background:linear-gradient(to top,rgba(0,0,0,.78) 0%,rgba(0,0,0,.42) 60%,rgba(0,0,0,0) 100%)!important;border:0!important;box-shadow:none!important;contain:layout paint style}
+:root:root:root.ln-android.ln-nomini #ln-mnav{border:0!important}
+/* mini player: kartu melayang sendiri, ada jarak & garis tepi supaya tidak menyatu dengan nav */
+:root:root:root.ln-android #ln-mini{background:#14231a!important;bottom:calc(var(--a-nav-h) + env(safe-area-inset-bottom))!important;left:0!important;right:0!important;border:0!important;border-top:1px solid rgba(110,255,170,.18)!important;border-bottom:1px solid rgba(255,255,255,.06)!important;border-radius:0!important;box-shadow:none!important;contain:layout style}
+:root:root:root.ln-android #ln-mini #player-thumb,
+:root:root:root.ln-android #ln-mini div[onclick="openFullscreenPlayer()"]{border-radius:0!important}
+/* judul & artis di mini player hanya teks: tidak bisa diketuk / diseleksi */
+:root:root:root.ln-android #ln-mini #player-title,
+:root:root:root.ln-android #ln-mini #player-artist,
+:root:root:root.ln-android #ln-mini #player-source-badge{pointer-events:none!important;-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important}
+:root:root:root.ln-android #ln-mnav .mnav{padding:0!important;align-items:center!important;justify-content:center!important}
+:root:root:root.ln-android #ln-mnav .mnav .ic{width:36px!important;height:36px!important;stroke-width:1.9!important}
 :root:root:root.ln-android #ln-appbar{background:#0b130e!important}
 :root:root:root.ln-android .lf-pill.ghost{background:rgba(40,52,45,.95)!important}
 :root:root:root.ln-android .lf-count{background:rgba(0,0,0,.7)!important}
@@ -158,6 +163,8 @@ CSS = r'''<style id="ln-perf-css">
 :root:root:root.ln-android #ln-mnav .mnav:active .ic{transform:scale(.9)!important}
 :root:root:root.ln-android #ln-mnav,
 :root:root:root.ln-android #ln-mini{will-change:transform}
+/* ruang bawah konten: nav + kartu mini player melayang */
+:root:root:root.ln-android main{padding-bottom:calc(var(--a-nav-h) + 84px + env(safe-area-inset-bottom))!important}
 /* mini player: sembunyi selama belum ada lagu; ruang bawah konten menyesuaikan */
 :root:root:root.ln-android #ln-install-card{display:none!important}
 /* video call: layar kecil bersih, tanpa border merah */
@@ -178,6 +185,20 @@ if "ln-perf-css" not in h:
     else:
         print("::warning::patch-perf: </head> tidak ditemukan, CSS blur dilewati")
 
+
+# ---------------------------------------------------------------- 2b) mini player: teks judul/artis tidak bisa diketuk
+# Aslinya seluruh blok (cover + judul + artis) punya onclick=openFullscreenPlayer(). Di APK hanya cover yang membuka layar penuh.
+TI_OLD = '<div onclick="openFullscreenPlayer()" class="flex items-center gap-3 flex-1 md:w-1/3 min-w-0 cursor-pointer group">'
+TI_NEW = '<div class="flex items-center gap-3 flex-1 md:w-1/3 min-w-0 group">'
+TH_OLD = '<div class="relative w-11 h-11 md:w-12 md:h-12 rounded-xl overflow-hidden bg-zinc-900 border border-white/15 shrink-0 shadow-lg">'
+TH_NEW = '<div onclick="openFullscreenPlayer()" class="relative w-11 h-11 md:w-12 md:h-12 rounded-xl overflow-hidden bg-zinc-900 border border-white/15 shrink-0 shadow-lg cursor-pointer">'
+if TI_NEW in h:
+    print("patch-perf: mini player teks sudah non-klik")
+elif h.count(TI_OLD) == 1 and h.count(TH_OLD) == 1:
+    h = h.replace(TI_OLD, TI_NEW).replace(TH_OLD, TH_NEW)
+    print("patch-perf: judul/artis mini player tidak bisa diketuk (hanya cover -> layar penuh)")
+else:
+    print("::warning::patch-perf: markup mini player tidak cocok, penguncian klik teks dilewati")
 
 # ---------------------------------------------------------------- 3) beranda tidak dibangun ulang tiap pindah tab
 # ln-float.js memanggil render(true) 30 ms setelah SETIAP kembali ke Beranda: seluruh innerHTML beranda
@@ -209,10 +230,14 @@ nv = root / "www" / "ln-nav.js"
 if nv.exists():
     f = nv.read_text(encoding="utf-8")
     A = "el.classList.remove('ln-tab-in'); void el.offsetWidth; el.classList.add('ln-tab-in');"
+    FIT = "setInterval(fit, 1000);"
     if "/*ln-perf*/" in f:
         pass
     elif A in f:
-        nv.write_text(f.replace(A, "/*ln-perf*/"), encoding="utf-8")
+        f = f.replace(A, "/*ln-perf*/")
+        if FIT in f:   # timer 1 dtk: lewati saat layar mati / tidak ada video call (hemat CPU & baterai)
+            f = f.replace(FIT, "setInterval(function () { if (!document.hidden && document.querySelector('#vc video, #vc-self')) fit(); }, 1000);")
+        nv.write_text(f, encoding="utf-8")
         print("patch-perf: ln-nav.js tanpa paksa-reflow saat pindah tab")
     else:
         print("::warning::patch-perf: pola ln-nav.js tidak ditemukan, dilewati")
