@@ -322,7 +322,7 @@ public class LnFcmService extends FirebaseMessagingService {
       .setColor(GREEN).setColorized(false)
       .setLargeIcon(avatar(name))
       .setContentTitle(name)
-      .setContentText(id != null && id.startsWith("vc0") ? "Panggilan video masuk" : "Panggilan suara masuk")
+      .setContentText(id != null && id.startsWith("vc") ? "Panggilan video masuk" : "Panggilan suara masuk")
       .setCategory(NotificationCompat.CATEGORY_CALL)
       .setPriority(NotificationCompat.PRIORITY_MAX)
       .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
