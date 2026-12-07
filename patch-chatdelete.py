@@ -25,7 +25,7 @@ if 'id="ln-chat-local-delete"' not in h:
 JS = r'''<script id="ln-chat-local-delete">(function(){
 'use strict';
 if(window.__lnChatLocalDelete)return;window.__lnChatLocalDelete=true;
-var selected={},selecting=false,bar=null,uidCache='',hiddenCache=null;
+var selected={},selecting=false,bar=null,uidCache='',hiddenCache=null,suppressClickId='',suppressClickAt=0;
 function userKey(){try{return me&&me.id?'lnchat:hidden:v1:'+me.id:''}catch(e){return ''}}
 function hidden(){var k=userKey();if(!k)return {};if(k!==uidCache){uidCache=k;try{hiddenCache=JSON.parse(localStorage.getItem(k)||'{}')}catch(e){hiddenCache={}}}return hiddenCache||{}}
 function saveHidden(){var k=userKey();if(!k)return;try{localStorage.setItem(k,JSON.stringify(hiddenCache||{}))}catch(e){toast('Penyimpanan lokal tidak tersedia')}}
@@ -43,8 +43,8 @@ window.lnDeleteForMe=function(list){var h=hidden();(list||[]).forEach(function(i
 var originalAdd=window.addMsg;
 if(typeof originalAdd==='function')window.addMsg=function(m){if(m&&m.id&&hidden()[m.id]){try{mm[m.id]=m}catch(e){}removeBubble(m.id);return}return originalAdd.apply(this,arguments)};
 var originalMenu=window.openMenu;
-if(typeof originalMenu==='function')window.openMenu=function(d){if(selecting){var id=d&&d.dataset&&d.dataset.id;if(id)toggle(id);return}return originalMenu.apply(this,arguments)};
-document.addEventListener('click',function(e){if(!selecting)return;var d=e.target&&e.target.closest&&e.target.closest('#msgs .b');if(!d)return;e.preventDefault();e.stopImmediatePropagation();toggle(d.dataset.id)},true);
+if(typeof originalMenu==='function')window.openMenu=function(d){if(selecting){var id=d&&d.dataset&&d.dataset.id;if(id){toggle(id);suppressClickId=id;suppressClickAt=Date.now()}return}return originalMenu.apply(this,arguments)};
+document.addEventListener('click',function(e){if(!selecting)return;var d=e.target&&e.target.closest&&e.target.closest('#msgs .b');if(!d)return;e.preventDefault();e.stopImmediatePropagation();var id=d.dataset.id;if(id===suppressClickId&&Date.now()-suppressClickAt<900){suppressClickId='';return}toggle(id)},true);
 document.addEventListener('contextmenu',function(e){if(selecting&&e.target.closest&&e.target.closest('#msgs .b')){e.preventDefault();e.stopImmediatePropagation()}},true);
 var style=document.createElement('style');style.textContent='#msgs .b.ln-del-selected{outline:2px solid var(--accent,#36d17c);outline-offset:3px;filter:brightness(1.12)}#ln-chat-delete-bar{position:fixed;z-index:99999;left:50%;bottom:calc(22px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:10px 12px;border:1px solid rgba(255,255,255,.12);border-radius:16px;background:rgba(24,27,29,.97);box-shadow:0 8px 30px rgba(0,0,0,.35);color:#fff;font:600 13px system-ui;white-space:nowrap}#ln-chat-delete-bar[hidden]{display:none}#ln-chat-delete-bar button{border:0;border-radius:10px;padding:9px 12px;background:rgba(255,255,255,.1);color:inherit;font:inherit}#ln-chat-delete-bar button[data-delete]{background:#c93d45;color:#fff}#ln-chat-delete-bar button:disabled{opacity:.4}@media(max-width:600px){#ln-chat-delete-bar{bottom:calc(88px + env(safe-area-inset-bottom));max-width:calc(100vw - 20px);gap:5px;padding:8px}#ln-chat-delete-bar button{padding:8px 9px}}';
 document.head.appendChild(style);
