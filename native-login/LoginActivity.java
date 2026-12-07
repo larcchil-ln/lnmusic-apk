@@ -989,6 +989,10 @@ public class LoginActivity extends Activity {
       c.setConnectTimeout(10000);
       c.setReadTimeout(20000);
       c.setRequestProperty("Accept", "application/json");
+      // Beberapa filter bot (Vercel Firewall / operator) menolak User-Agent bawaan Java ("Dalvik/...") dengan 403.
+      // Pakai UA ala Chrome Android; kata "LNMusicApp" di akhir memudahkan dikenali/di-whitelist di firewall.
+      c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android " + Build.VERSION.RELEASE + "; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36 LNMusicApp");
+      c.setRequestProperty("Accept-Language", "id-ID,id;q=0.9,en;q=0.8");
       if (apikey != null) c.setRequestProperty("apikey", apikey);
       if (bearer != null) c.setRequestProperty("Authorization", "Bearer " + bearer);
       if (body != null) {
