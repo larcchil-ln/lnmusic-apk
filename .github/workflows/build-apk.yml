@@ -65,6 +65,7 @@ jobs:
           python3 patch-edge.py project
           python3 patch-call.py project
           python3 patch-photopicker.py project
+          python3 patch-videocompress.py overlay project
           python3 optimize-web.py project/www --strict
           python3 - <<'PY'
           import json, pathlib
@@ -90,6 +91,8 @@ jobs:
           python3 ../patch-nativelogout.py .
           python3 ../patch-share.py .
           python3 ../patch-videoviewer.py .
+          python3 ../patch-videocompress.py gradle .
+          python3 ../patch-openfile.py .
           python3 ../patch-chatperf.py .
           python3 ../patch-chatrealtime.py .
           python3 ../patch-chatdelete.py .
