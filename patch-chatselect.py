@@ -15,7 +15,7 @@ if "/* LN CHAT SELECT UI */" not in h:
     js = r'''/* LN CHAT SELECT UI */
 var lnBaseMenu=openMenu,lnBaseOpen=openChat,lnBar=null,lnDlg=null;
 var lnCss=document.createElement('style');
-lnCss.textContent='#ln-sel{position:fixed;z-index:60;display:flex;align-items:center;gap:6px;box-sizing:border-box;padding:env(safe-area-inset-top,0px) 8px 0;background:var(--p2,#101612);color:var(--tx,#fff)}#ln-sel[hidden],#ln-dlg[hidden]{display:none}#ln-sel button{width:44px;height:44px;border:0;background:none;color:inherit;font-size:24px;line-height:1;padding:0}#ln-sel b{flex:1;font-size:20px;font-weight:500;padding-left:10px}#ln-sel svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}#msgs .b.ln-del-selected{outline:2px solid var(--g,#2ee07a);outline-offset:3px;filter:brightness(.8)}#ln-dlg{position:fixed;inset:0;z-index:70;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.55);padding:30px}#ln-dlg>div{width:100%;max-width:340px;background:#fff;color:#555;border-radius:28px;padding:26px 22px 14px;font:16px system-ui,sans-serif}#ln-dlg nav{display:flex;justify-content:flex-end;gap:8px;margin-top:30px}#ln-dlg button{border:0;background:none;color:#2f5d3a;font:600 15px system-ui,sans-serif;padding:12px}';
+lnCss.textContent='#ln-sel{position:fixed;z-index:60;display:flex;align-items:center;gap:6px;box-sizing:border-box;padding:env(safe-area-inset-top,0px) 8px 0;background:var(--p2,#101612);color:var(--tx,#fff)}#ln-sel[hidden],#ln-dlg[hidden]{display:none}#ln-sel button{width:44px;height:44px;border:0;background:none;color:inherit;font-size:24px;line-height:1;padding:0}#ln-sel b{flex:1;font-size:20px;font-weight:500;padding-left:10px}#ln-sel svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}#msgs .b.ln-del-selected{outline:2px solid var(--g,#2ee07a);outline-offset:3px;filter:brightness(.8)}#ln-dlg{position:fixed;inset:0;z-index:70;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.55);padding:30px}#ln-dlg>div{width:100%;max-width:340px;background:#fff;color:#555;border-radius:28px;padding:26px 22px 14px;font:16px system-ui,sans-serif}#ln-dlg nav{display:flex;justify-content:flex-end;gap:8px;margin-top:30px}#ln-dlg button{border:0;background:none;color:#2f5d3a;font:600 15px system-ui,sans-serif;padding:12px}#ln-dlg nav.st{flex-direction:column;align-items:flex-end;gap:0;margin-top:18px}#ln-dlg nav.st button{padding:14px 12px;font:600 16px system-ui,sans-serif}';
 document.head.appendChild(lnCss);
 function lnPicked(){return Object.keys(lnSelected).map(function(id){return mm[id]}).filter(Boolean)}
 function lnPlaceBar(){var r=$('conv').getBoundingClientRect(),s=lnBar.style;s.left=r.left+'px';s.width=r.width+'px';s.top=r.top+'px';s.minHeight='60px'}
@@ -33,11 +33,14 @@ function lnMakeBar(){
 }
 function lnAskDelete(){
   var list=Object.keys(lnSelected);if(!list.length)return;
+  /* satu pesan milik sendiri: ada pilihan "untuk semua orang"; lebih dari satu: hanya "untuk saya" */
+  var m=list.length===1?mm[list[0]]:null,all=!!(m&&me&&m.sender_id===me.id&&!m.deleted&&!m.pending);
   if(!lnDlg){lnDlg=document.createElement('div');lnDlg.id='ln-dlg';document.body.appendChild(lnDlg)}
-  lnDlg.innerHTML='<div role="dialog"><span></span><nav><button type="button" data-no>Batal</button><button type="button" data-yes>Hapus untuk saya</button></nav></div>';
-  lnDlg.querySelector('span').textContent='Hapus '+list.length+' pesan?';lnDlg.hidden=false;
+  lnDlg.innerHTML='<div role="dialog"><span></span><nav class="st">'+(all?'<button type="button" data-all>Hapus untuk semua orang</button>':'')+'<button type="button" data-yes>Hapus untuk saya</button><button type="button" data-no>Batal</button></nav></div>';
+  lnDlg.querySelector('span').textContent=list.length>1?'Hapus '+list.length+' pesan?':'Hapus pesan?';lnDlg.hidden=false;
   lnDlg.onclick=function(e){
     if(e.target===lnDlg||e.target.closest('[data-no]'))lnDlg.hidden=true;
+    else if(e.target.closest('[data-all]')){lnCloseSelection();retract(m)}
     else if(e.target.closest('[data-yes]')){lnCloseSelection();lnDeleteForMe(list)}
   };
 }
