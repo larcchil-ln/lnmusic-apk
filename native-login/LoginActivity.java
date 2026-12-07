@@ -942,12 +942,22 @@ public class LoginActivity extends Activity {
     return c;
   }
 
+  // Coba sampai 3x (server Vercel kadang telat bangun / sibuk). Pesan galat menyertakan kode HTTP supaya penyebabnya kelihatan.
   private Cfg fetchCfg() throws Exception {
-    Resp r = http("GET", HOME + "/api/chat-config", null, null, null);
-    if (r.code / 100 != 2) throw new ApiErr("Server belum siap. Coba lagi sebentar lagi.");
-    JSONObject j = new JSONObject(r.body);
-    if (j.optString("url").isEmpty() || j.optString("key").isEmpty()) throw new ApiErr("Server belum siap. Coba lagi sebentar lagi.");
-    return new Cfg(j.getString("url"), j.getString("key"));
+    String why = "";
+    for (int a = 0; a < 3; a++) {
+      try {
+        Resp r = http("GET", HOME + "/api/chat-config", null, null, null);
+        if (r.code / 100 != 2) { why = "kode " + r.code; }
+        else {
+          JSONObject j = new JSONObject(r.body);
+          if (j.optString("url").isEmpty() || j.optString("key").isEmpty()) why = "konfigurasi kosong";
+          else return new Cfg(j.getString("url"), j.getString("key"));
+        }
+      } catch (Exception e) { why = "tidak terhubung"; }
+      if (a < 2) { try { Thread.sleep(700L * (a + 1)); } catch (InterruptedException ie) { break; } }
+    }
+    throw new ApiErr("Server belum siap (" + why + "). Coba lagi sebentar lagi.");
   }
 
   private void prefetchCfg() {
