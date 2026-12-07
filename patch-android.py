@@ -443,6 +443,70 @@ public class LocalMusicPlugin extends Plugin {
     }
   }
 
+  // Simpan dokumen (apk, zip, pdf, dll) dari chat ke folder Unduhan/LNMusic. Android 10+ lewat MediaStore (tanpa izin tambahan).
+  @PluginMethod
+  public void saveFile(PluginCall call) {
+    String link = call.getString("url");
+    if (link == null || !link.startsWith("https://")) { call.reject("Alamat file tidak valid"); return; }
+    String name = call.getString("name", "LNMusic-" + System.currentTimeMillis());
+    String mime = call.getString("mime", "");
+    if (mime == null || mime.length() == 0) mime = "application/octet-stream";
+    name = name.replaceAll("[\\\\/:*?\"<>|]", "_");
+    if (name.length() == 0) name = "LNMusic-" + System.currentTimeMillis();
+    java.net.HttpURLConnection c = null;
+    try {
+      c = (java.net.HttpURLConnection) new java.net.URL(link).openConnection();
+      c.setConnectTimeout(15000);
+      c.setReadTimeout(120000);
+      c.setInstanceFollowRedirects(true);
+      int code = c.getResponseCode();
+      if (code / 100 != 2) { call.reject("Server menolak (" + code + ")"); return; }
+      try (java.io.InputStream in = c.getInputStream()) {
+        if (Build.VERSION.SDK_INT >= 29) {
+          android.content.ContentValues v = new android.content.ContentValues();
+          v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+          v.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+          v.put(MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS + "/LNMusic");
+          v.put(MediaStore.MediaColumns.IS_PENDING, 1);
+          android.content.ContentResolver cr = getContext().getContentResolver();
+          Uri uri = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+          if (uri == null) { call.reject("Tidak bisa membuat file di Unduhan"); return; }
+          try (java.io.OutputStream out = cr.openOutputStream(uri)) {
+            byte[] buf = new byte[65536];
+            int n;
+            while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+          } catch (Exception copyErr) {
+            try { cr.delete(uri, null, null); } catch (Exception ignored) { }
+            throw copyErr;
+          }
+          v.clear();
+          v.put(MediaStore.MediaColumns.IS_PENDING, 0);
+          cr.update(uri, v, null, null);
+        } else {
+          java.io.File dir = new java.io.File(android.os.Environment.getExternalStoragePublicDirectory(
+            android.os.Environment.DIRECTORY_DOWNLOADS), "LNMusic");
+          if (!dir.exists() && !dir.mkdirs()) { call.reject("Folder Unduhan tidak bisa dibuat. Cek izin penyimpanan."); return; }
+          int dot = name.lastIndexOf('.');
+          String stem = dot > 0 ? name.substring(0, dot) : name;
+          String suffix = dot > 0 ? name.substring(dot) : "";
+          java.io.File f = new java.io.File(dir, name);
+          for (int i = 1; f.exists() && i < 1000; i++) f = new java.io.File(dir, stem + " (" + i + ")" + suffix);
+          try (java.io.FileOutputStream out = new java.io.FileOutputStream(f)) {
+            byte[] buf = new byte[65536];
+            int n;
+            while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+          }
+          android.media.MediaScannerConnection.scanFile(getContext(), new String[] { f.getAbsolutePath() }, new String[] { mime }, null);
+        }
+      }
+      call.resolve();
+    } catch (Exception e) {
+      call.reject("Gagal menyimpan: " + e.getMessage(), e);
+    } finally {
+      if (c != null) { try { c.disconnect(); } catch (Exception ignored) { } }
+    }
+  }
+
   @PluginMethod
   public void getState(PluginCall call) { call.resolve(MusicService.snapshot()); }
 
