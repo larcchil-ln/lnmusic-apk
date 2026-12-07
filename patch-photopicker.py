@@ -56,7 +56,13 @@ FIELDS = r'''  // ===== Pemilih foto bawaan Android (Photo Picker) =====
         if (old != null) for (java.io.File o : old) if (now - o.lastModified() > 21600000L) lnRm(o);
         for (int i = 0; i < out.length; i++) {
           String mi = null; try { mi = getContentResolver().getType(list.get(i)); } catch (Throwable ignored) {}
-          out[i] = (mi != null && mi.startsWith("video/")) ? list.get(i) : lnCopy(list.get(i), new java.io.File(dir, now + "_" + i));
+          // Video juga disalin ke cache (kecuali >50 MB, itu ditolak web): WebView sering gagal membaca content:// video
+          // dari galeri sehingga upload gagal diam-diam. Salinan file:// selalu terbaca.
+          long sz = -1;
+          try { android.database.Cursor sc = getContentResolver().query(list.get(i), new String[]{android.provider.OpenableColumns.SIZE}, null, null, null);
+                if (sc != null) { try { if (sc.moveToFirst() && !sc.isNull(0)) sz = sc.getLong(0); } finally { sc.close(); } } } catch (Throwable ignored) {}
+          boolean big = mi != null && mi.startsWith("video/") && sz > 52428800L;
+          out[i] = big ? list.get(i) : lnCopy(list.get(i), new java.io.File(dir, now + "_" + i));
         }
         runOnUiThread(new Runnable() { @Override public void run() { cb.onReceiveValue(out); } });
       }
@@ -110,10 +116,7 @@ REG = r'''    lnPickOne = registerForActivityResult(
     lnPickDoc = registerForActivityResult(
       new androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
       uri -> {
-        final android.webkit.ValueCallback<android.net.Uri[]> cb = lnPickCb;
-        lnPickCb = null;
-        if (cb == null) return;
-        cb.onReceiveValue(uri == null ? null : new android.net.Uri[]{uri});
+        lnPickDone(uri == null ? null : java.util.Collections.singletonList(uri));
       });
 '''
 swap("    super.onCreate(savedInstanceState);\n", "    super.onCreate(savedInstanceState);\n" + REG)
@@ -143,7 +146,7 @@ CHOOSER = r'''
         // Kamera langsung (capture), dokumen, atau audio: biarkan Capacitor yang menangani
         if (p.isCaptureEnabled() || other || (!img && !vid)) return super.onShowFileChooser(w, cb, p);
         // Video-saja: pemilih file sistem (OpenDocument), alamat file dikembalikan LANGSUNG ke WebView
-        // tanpa disalin ke cache, jadi ukuran data aplikasi tidak membengkak (sama seperti browser).
+        // lalu disalin ke cache oleh lnPickDone (dibersihkan otomatis setelah 6 jam).
         if (vid && !img) {
           if (lnPickCb != null) lnPickDone(null);
           lnPickCb = cb;
