@@ -622,6 +622,20 @@ if "lnEnterCallPip" not in ma:
     if (lnCallIsActive()) lnEnterCallPip();
   }
 
+  // Beri tahu WebView saat masuk/keluar PiP: web menampilkan HANYA video panggilan memenuhi jendela PiP
+  // (class html.ln-pip, dipakai ln-redesign.css/js).
+  @Override
+  public void onPictureInPictureModeChanged(boolean inPip, android.content.res.Configuration cfg) {
+    super.onPictureInPictureModeChanged(inPip, cfg);
+    try {
+      if (getBridge() != null && getBridge().getWebView() != null) {
+        getBridge().getWebView().evaluateJavascript(
+          "(function(){document.documentElement.classList.toggle('ln-pip'," + inPip + ");"
+          + "try{window.dispatchEvent(new Event('ln-pip'))}catch(e){}})()", null);
+      }
+    } catch (Throwable ignored) { }
+  }
+
 '''
     pos = ma.rfind("}")
     if pos < 0:
