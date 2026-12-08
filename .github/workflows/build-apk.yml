@@ -98,6 +98,7 @@ jobs:
           python3 ../patch-chatrealtime.py .
           python3 ../patch-chatdelete.py .
           python3 ../patch-chatselect.py .
+          python3 ../patch-schedule.py .
           python3 ../patch-perf.py .
           python3 ../patch-offline-cache.py .
           npm install --no-save --no-audit --no-fund --silent --prefix /tmp/esb esbuild@0.24.0 || echo '::warning::esbuild gagal dipasang, minify dilewati'
