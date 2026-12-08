@@ -98,6 +98,8 @@ jobs:
           python3 ../patch-chatrealtime.py .
           python3 ../patch-chatdelete.py .
           python3 ../patch-chatselect.py .
+          python3 ../patch-status.py .
+          python3 ../patch-calls.py .
           python3 ../patch-schedule.py .
           python3 ../patch-perf.py .
           python3 ../patch-offline-cache.py .
