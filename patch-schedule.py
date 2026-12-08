@@ -23,10 +23,10 @@ JS = r'''
   var css=document.createElement('style');
   css.textContent=[
    '#snd{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}',
-   '.lns{position:fixed;inset:0;z-index:80;display:flex;align-items:flex-end;justify-content:center}',
+   '.lns-ov{position:fixed;inset:0;z-index:80;display:flex;align-items:flex-end;justify-content:center}',
    '.lns-bd{position:absolute;inset:0;background:rgba(0,0,0,.55);opacity:0;transition:opacity .22s}',
    '.lns-sh{position:relative;width:100%;max-width:520px;box-sizing:border-box;background:var(--p2,#0e0e0e);color:var(--tx,#eef4f0);border-radius:26px 26px 0 0;padding:10px 16px calc(16px + env(safe-area-inset-bottom,0px));transform:translateY(100%);transition:transform .26s cubic-bezier(.2,.8,.2,1);font-family:system-ui,sans-serif}',
-   '.lns.on .lns-bd{opacity:1}.lns.on .lns-sh{transform:none}',
+   '.lns-ov.on .lns-bd{opacity:1}.lns-ov.on .lns-sh{transform:none}',
    '.lns-gr{width:44px;height:5px;border-radius:3px;background:rgba(255,255,255,.22);margin:0 auto 14px}',
    '.lns-hd{display:flex;align-items:center;justify-content:center;position:relative;min-height:36px}.lns-hd b{font-size:20px;font-weight:600}',
    '.lns-ls{position:absolute;right:0;top:50%;transform:translateY(-50%);border:0;background:rgba(46,224,122,.14);color:var(--g,#2ee07a);font:600 13px system-ui,sans-serif;padding:7px 12px;border-radius:999px}.lns-ls[hidden]{display:none}',
@@ -60,7 +60,7 @@ JS = r'''
   function close(){var o=ov;if(!o)return;ov=null;o.classList.remove('on');setTimeout(function(){if(o.parentNode)o.parentNode.removeChild(o)},260)}
   function sheet(){
     if(!ov){
-      var o=document.createElement('div');o.className='lns';
+      var o=document.createElement('div');o.className='lns-ov';
       o.innerHTML='<div class="lns-bd"></div><div class="lns-sh" role="dialog" aria-label="Jadwalkan pesan"><div class="lns-gr"></div></div>';
       o.querySelector('.lns-bd').onclick=close;
       document.body.appendChild(o);ov=o;
