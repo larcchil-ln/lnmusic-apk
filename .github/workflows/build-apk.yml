@@ -64,6 +64,7 @@ jobs:
           python3 patch-push.py project
           python3 patch-edge.py project
           python3 patch-call.py project
+          python3 patch-pip-ui.py project
           python3 patch-photopicker.py project
           python3 patch-videocompress.py overlay project
           python3 optimize-web.py project/www --strict
