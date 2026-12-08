@@ -576,6 +576,28 @@ if "lnEnterCallPip" not in ma:
     pip_methods = r'''
   private boolean lnCallIsActive() { return LnCallService.inst != null; }
 
+  // Android 12+: auto-enter PiP harus didaftarkan SEBELUM pengguna keluar app (gestur Home).
+  private final android.os.Handler lnPipH = new android.os.Handler(android.os.Looper.getMainLooper());
+  private boolean lnPipAuto = false;
+  private final Runnable lnPipSync = new Runnable() {
+    @Override public void run() {
+      boolean on = lnCallIsActive();
+      if (on != lnPipAuto && android.os.Build.VERSION.SDK_INT >= 31) {
+        try {
+          setPictureInPictureParams(new android.app.PictureInPictureParams.Builder()
+            .setAspectRatio(new android.util.Rational(9, 16)).setAutoEnterEnabled(on).build());
+          lnPipAuto = on;
+        } catch (Throwable ignored) { }
+      }
+      lnPipH.postDelayed(this, 1000);
+    }
+  };
+
+  @Override public void onPostCreate(android.os.Bundle state) {
+    super.onPostCreate(state);
+    lnPipH.post(lnPipSync);
+  }
+
   private void lnEnterCallPip() {
     if (!lnCallIsActive()) return;
     if (android.os.Build.VERSION.SDK_INT >= 26) {
