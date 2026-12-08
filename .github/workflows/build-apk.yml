@@ -66,6 +66,7 @@ jobs:
           python3 patch-call.py project
           python3 patch-pip-ui.py project
           python3 patch-photopicker.py project
+          python3 patch-openlink.py overlay project
           python3 patch-videocompress.py overlay project
           python3 optimize-web.py project/www --strict
           python3 - <<'PY'
@@ -100,6 +101,7 @@ jobs:
           python3 ../patch-chatselect.py .
           python3 ../patch-status.py .
           python3 ../patch-calls.py .
+          python3 ../patch-openlink.py web .
           python3 ../patch-schedule.py .
           python3 ../patch-perf.py .
           python3 ../patch-offline-cache.py .
