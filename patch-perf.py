@@ -155,14 +155,12 @@ CSS = r'''<style id="ln-perf-css">
 /* tab Room: kartu header "Koneksi Realtime / Dengerin Musik & Nonton Film Bareng" disembunyikan; "Room Aktif" dipindah ke bawah tile "Room Kita" */
 :root:root:root.ln-android #ln-together-head{display:none!important}
 :root:root:root.ln-android #lr-start.lb > #ln-live{order:6!important;margin:0!important}
-/* dalam room: tombol ubah nama = ikon edit modern (square-pen), tombol keluar room = tampil langsung di header (di luar menu titik tiga), gaya modern + ikon */
-:root:root:root.ln-android #btn-rename-room{width:34px;height:34px;padding:0!important;border-radius:11px!important;background:rgba(255,255,255,.07)!important;border:1px solid rgba(255,255,255,.12)!important;color:#e8f5ee!important;transition:background .15s,color .15s,transform .12s;-webkit-tap-highlight-color:transparent}
-:root:root:root.ln-android #btn-rename-room:not(.hidden){display:inline-grid;place-items:center}
-:root:root:root.ln-android #btn-rename-room svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-:root:root:root.ln-android #btn-rename-room:active{transform:scale(.92);background:rgba(34,211,106,.16)!important;color:#22d36a!important;border-color:rgba(34,211,106,.4)!important}
-:root:root:root.ln-android #btn-leave-room{display:inline-flex!important;align-items:center;gap:8px;height:44px;margin:0;padding:0 14px!important;border-radius:14px!important;font-size:.82rem!important;font-weight:700!important;white-space:nowrap;color:#ff7b8c!important;background:rgba(255,77,100,.12)!important;border:1px solid rgba(255,77,100,.3)!important;-webkit-tap-highlight-color:transparent;transition:background .15s,transform .12s}
+/* dalam room: tombol ubah nama = 1 ikon pensil hijau (gaya dari ln-room-ui.css), tombol keluar room = ikon saja di bar room (di luar menu titik tiga) */
+:root:root:root.ln-android #room-active-area #btn-leave-room{display:inline-grid!important;place-items:center;width:42px;height:42px;margin:0;padding:0!important;border-radius:50%!important;font-size:0!important;flex:none!important;overflow:hidden;color:#ff7b8c!important;background:rgba(255,77,100,.12)!important;border:1px solid rgba(255,77,100,.3)!important;-webkit-tap-highlight-color:transparent;transition:background .15s,transform .12s}
 :root:root:root.ln-android .lr-actions{flex-wrap:wrap!important}
-:root:root:root.ln-android #btn-leave-room::before{content:"";flex:none;width:18px;height:18px;background:currentColor;-webkit-mask:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4'/><path d='m16 17 5-5-5-5'/><path d='M21 12H9'/></svg>") center/contain no-repeat;mask:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4'/><path d='m16 17 5-5-5-5'/><path d='M21 12H9'/></svg>") center/contain no-repeat}
+:root:root:root.ln-android #btn-leave-room::before{content:none!important}
+:root:root:root.ln-android #btn-leave-room .ln-lv-t{display:none!important}
+:root:root:root.ln-android #btn-leave-room .ln-lv-i{display:block!important;width:18px;height:18px;flex:none}
 :root:root:root.ln-android #btn-leave-room:active{background:rgba(255,77,100,.24)!important;transform:scale(.98)}
 /* judul & artis di mini player hanya teks: tidak bisa diketuk / diseleksi */
 :root:root:root.ln-android #ln-mini #player-title,
