@@ -446,6 +446,58 @@ if bg.exists() and chat.exists():
 else:
     print("::warning::patch-perf: call-bg.jpg atau www/chat.html tidak ada, wallpaper call dilewati")
 
+# ---------------------------------------------------------------- 6b) background call + bubble minimize, dan ketikan Chat lebih ringan
+# Suntik CSS langsung (tidak bergantung pada teks "wp-default.jpg" yang sudah tidak ada di chat.html).
+def add_css(path, sid, css):
+    if not path.exists():
+        print("::warning::patch-perf: %s tidak ada" % path.name); return
+    t = path.read_text(encoding="utf-8")
+    if 'id="%s"' % sid in t:
+        return
+    k = t.rfind("</body>")
+    if k < 0:
+        print("::warning::patch-perf: </body> tidak ada di %s" % path.name); return
+    path.write_text(t[:k] + '<style id="%s">%s</style>\n' % (sid, css) + t[k:], encoding="utf-8")
+    print("patch-perf: %s dipasang di %s" % (sid, path.name))
+
+# wallpaper call: 3 versi (HP, tablet tegak, landscape) supaya penuh tanpa gepeng
+CW = ["call-wp.webp", "call-wp-tab.webp", "call-wp-land.webp"]
+here = pathlib.Path(__file__).resolve().parent
+if all((here / n).exists() for n in CW):
+    (root / "www" / "icons").mkdir(parents=True, exist_ok=True)
+    for n in CW:
+        shutil.copyfile(here / n, root / "www" / "icons" / n)
+    def wp(n):
+        return ("linear-gradient(rgba(3,8,6,.18),rgba(3,8,6,.08) 55%%,rgba(3,8,6,.5)),"
+                "url('icons/%s') right bottom/cover no-repeat #020705" % n)
+    def rules(sel):
+        return (sel + "{background:" + wp(CW[0]) + "!important}"
+                "@media (min-aspect-ratio:13/25){" + sel + "{background:" + wp(CW[1]) + "!important}}"
+                "@media (min-aspect-ratio:1/1){" + sel + "{background:" + wp(CW[2]) + "!important}}")
+    add_css(chat, "ln-callbg-css", rules(":root:root #cl:not(.vid):not(.minimized)")
+            + ":root:root #cl.minimized{background:" + wp(CW[0]) + "!important}")
+    add_css(index, "ln-callpillbg-css", ":root:root #ln-callpill:not(.end){background:" + wp(CW[0]) + "!important}")
+else:
+    print("::warning::patch-perf: file call-wp*.webp belum lengkap, wallpaper call dilewati")
+# wallpaper di dalam room: satu layer diam (tanpa blur/animasi), hanya ada saat room tampil
+rbg = pathlib.Path(__file__).resolve().parent / "room-bg.webp"
+if rbg.exists():
+    (root / "www" / "icons").mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(rbg, root / "www" / "icons" / "wp-room.webp")
+    add_css(index, "ln-roombg-css",
+            "html:root:not([data-theme=light]) #room-active-area#room-active-area:not(.hidden)::before{"
+            "content:''!important;display:block!important;position:fixed!important;inset:0!important;z-index:-1!important;"
+            "border-radius:0!important;margin:0!important;opacity:1!important;filter:none!important;transition:none!important;"
+            "pointer-events:none!important;background:#030806 url('icons/wp-room.webp') center/cover no-repeat!important}"
+            "html:root #room-active-area:not(.hidden){isolation:isolate}"
+            "@media (min-aspect-ratio:1/1){html:root:not([data-theme=light]) #room-active-area#room-active-area:not(.hidden)::before{"
+            "background-image:url('icons/wp-room-land.webp')!important}}")
+    shutil.copyfile(rbg.with_name("room-bg-land.webp"), root / "www" / "icons" / "wp-room-land.webp")
+else:
+    print("::warning::patch-perf: room-bg.webp tidak ada, wallpaper room dilewati")
+# ketik: perubahan tinggi/isi kotak ketik tidak lagi memaksa daftar pesan dihitung & dilukis ulang
+add_css(chat, "ln-typing-css", "#msgs{contain:layout paint style}")
+
 # ---------------------------------------------------------------- 7-8) Beranda: cache-dulu (stale-while-revalidate)
 h = index.read_text(encoding="utf-8")
 if "/*ln-swr*/" not in h:
