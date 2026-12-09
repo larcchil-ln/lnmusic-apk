@@ -1112,19 +1112,11 @@ LN_PUSH_JS = r'''/* LNMusic: panggilan & notifikasi chat Nuki <-> Nana lewat pus
 
   /* ===== Tombol "Panggil" ===== */
   var calling = false, callTimer = 0, btn = null, answeredUntil = 0, pollTimer = 0;
-  var IC_SVG = function (d) { return '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>'; };
-  var ICON_CALL = IC_SVG('<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/>');
-  var ICON_END = IC_SVG('<path d="M10.7 13.3a16 16 0 0 0 3.6 2.6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2v3a2 2 0 0 1-2.2 2A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9"/><path d="M22 2 2 22"/>');
-  var ICON_OK = IC_SVG('<path d="M20 6 9 17l-5-5"/>');
   function label() {
     var u = who(); if (!btn || !u) return;
-    var ans = Date.now() < answeredUntil, nm = NAMES[PARTNER[u]];
-    btn.innerHTML = ans ? ICON_OK : calling ? ICON_END : ICON_CALL;
-    var tt = ans ? 'Terjawab' : calling ? 'Batalkan panggilan' : 'Panggil ' + nm;
-    btn.setAttribute('aria-label', tt); btn.title = tt;
-    btn.style.color = ans ? '#4ade80' : calling ? '#a1a1aa' : '#4ade80';
-    btn.style.background = ans ? 'rgba(34,211,106,.26)' : calling ? 'rgba(113,113,122,.25)' : 'rgba(34,211,106,.14)';
-    btn.style.borderColor = calling && !ans ? 'rgba(161,161,170,.4)' : 'rgba(74,222,128,.45)';
+    var ans = Date.now() < answeredUntil;
+    btn.textContent = ans ? '✅ Terjawab' : calling ? '📵 Memanggil… (batalkan)' : '📞 Panggil ' + NAMES[PARTNER[u]];
+    btn.style.background = ans ? '#15803d' : calling ? '#52525b' : '#16a34a';
   }
   function endCalling() { calling = false; clearTimeout(callTimer); clearInterval(pollTimer); label(); }
   // Penelepon: tanya server tiap 2 detik apakah panggilan sudah dijawab
@@ -1172,7 +1164,7 @@ LN_PUSH_JS = r'''/* LNMusic: panggilan & notifikasi chat Nuki <-> Nana lewat pus
     if (!host) return;
     btn = document.createElement('button');
     btn.type = 'button'; btn.id = 'ln-call-btn';
-    btn.style.cssText = 'width:44px;height:44px;flex:none;padding:0;border-radius:50%;border:1px solid rgba(74,222,128,.45);display:inline-grid;place-items:center;cursor:pointer;';
+    btn.style.cssText = 'height:44px;padding:0 16px;border-radius:999px;border:0;color:#fff;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap;box-shadow:0 4px 14px rgba(22,163,74,.25)';
     btn.onclick = onCallClick;
     if (ref) host.insertBefore(btn, ref.nextSibling); else host.appendChild(btn);   // tepat di sebelah "Undang Teman"
     label();
