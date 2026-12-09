@@ -84,6 +84,7 @@ jobs:
           python3 android-overlay/apply-push.py
           python3 android-overlay/apply-call.py
           python3 ../patch-notif.py .
+          python3 ../patch-fgnotif.py .
           python3 ../patch-splash.py .
           python3 ../patch-startup.py .
           python3 ../patch-skipwelcome.py .
