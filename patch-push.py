@@ -980,7 +980,7 @@ for name in ["ln_stat_chat.xml", "ln_stat_call.xml", "ln_ic_reply.xml", "ln_ic_d
 # ---- AndroidManifest ----
 manifest = base / "AndroidManifest.xml"
 text = manifest.read_text(encoding="utf-8")
-for perm in ["USE_FULL_SCREEN_INTENT", "POST_NOTIFICATIONS", "VIBRATE", "WAKE_LOCK"]:
+for perm in ["USE_FULL_SCREEN_INTENT", "POST_NOTIFICATIONS", "VIBRATE", "WAKE_LOCK", "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"]:
     full = "android.permission." + perm
     if full not in text:
         text = text.replace("<application", '<uses-permission android:name="' + full + '" />\n    <application', 1)
@@ -1365,6 +1365,24 @@ if "LnPushPlugin" not in ma:
             raise SystemExit("MainActivity berubah, patch push dibatalkan: " + s.strip()[:40])
     ma = ma.replace(reg_old, reg_old + "    registerPlugin(LnPushPlugin.class);\n", 1)
     ma = ma.replace(pause_old, "    super.onPause();\n    LnPushPlugin.fg = false;\n    inBg = true;", 1)
-    ma = ma.replace(resume_old, "@Override public void onResume() { super.onResume(); LnPushPlugin.fg = true; inBg = false; LnFcmService.sbClearAll(this);", 1)
+    ma = ma.replace(resume_old, "@Override public void onResume() { super.onResume(); LnPushPlugin.fg = true; inBg = false; LnFcmService.sbClearAll(this); lnBattery();", 1)
+    # Minta (sekali saja) agar LNMusic tidak "ditidurkan" penghemat baterai, supaya chat & telepon tetap masuk.
+    battery = (
+        "\n  private void lnBattery() {\n"
+        "    if (android.os.Build.VERSION.SDK_INT < 23) return;\n"
+        "    try {\n"
+        "      final android.content.SharedPreferences sp = getSharedPreferences(\"ln_push\", MODE_PRIVATE);\n"
+        "      if (sp.getBoolean(\"asked_battery\", false)) return;\n"
+        "      if (!androidx.core.app.NotificationManagerCompat.from(this).areNotificationsEnabled()) return;\n"
+        "      android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);\n"
+        "      if (pm.isIgnoringBatteryOptimizations(getPackageName())) return;\n"
+        "      sp.edit().putBoolean(\"asked_battery\", true).apply();\n"
+        "      startActivity(new android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,\n"
+        "          android.net.Uri.parse(\"package:\" + getPackageName())));\n"
+        "    } catch (Throwable ignored) { }\n"
+        "  }\n"
+    )
+    end = ma.rfind("}")
+    ma = ma[:end] + battery + ma[end:]
     ma_path.write_text(ma, encoding="utf-8")
 print("patch-push: file Java + apply-push.py siap.")

@@ -595,3 +595,45 @@ h = index.read_text(encoding="utf-8")
 if h != index.read_text(encoding="utf-8"):
     index.write_text(h, encoding="utf-8")
 print("patch-perf: index.html %d -> %d byte" % (n0, len(h)))
+
+# ---------------------------------------------------------------- 12) video call di Chat: lebih mulus & tidak cepat panas
+c = chat.read_text(encoding="utf-8")
+if 'id="ln-vcsmooth"' not in c:
+    E12 = [
+     # kamera 480p 24fps: jauh lebih ringan dikodekan dan tahan sinyal naik-turun
+     ("function vopt(f){return {facingMode:f,width:{ideal:960},height:{ideal:720},frameRate:{ideal:30,max:30}}}",
+      "function vopt(f){return {facingMode:f,width:{ideal:640},height:{ideal:480},frameRate:{ideal:24,max:24}}}"),
+     # 1:1 -> batas 1,5 Mbps; kalau jaringan turun, resolusi & fps turun seimbang (tidak jadi mozaik)
+     ("p.encodings[0].maxBitrate=2500000;s.setParameters(p)",
+      "p.encodings[0].maxBitrate=1500000;p.degradationPreference='balanced';s.setParameters(p)"),
+     # grup (sampai 4 orang): tiap kiriman diperkecil
+     ("p.encodings[0].maxBitrate=bps;s.setParameters(p)",
+      "p.encodings[0].maxBitrate=Math.min(bps,600000);p.encodings[0].scaleResolutionDownBy=1.5;p.degradationPreference='balanced';s.setParameters(p)"),
+     # filter mulus: 16 sampel -> 8 sampel (beban GPU kira-kira setengah)
+     ("for(int i=0;i<16;i++){float a=float(i)*2.399,r=2.+float(i)*.55;",
+      "for(int i=0;i<8;i++){float a=float(i)*2.399,r=2.+float(i)*1.1;"),
+    ]
+    for a, b in E12:
+        if a in c:
+            c = c.replace(a, b)
+        else:
+            print("::warning::patch-perf: video chat, pola tidak ketemu: %s" % a[:50])
+    # H.264 didahulukan (umumnya dikodekan chip HP, bukan CPU); VP8 tetap jadi cadangan
+    JS = ('<script id="ln-vcsmooth">(function(){var P=window.RTCPeerConnection,R=window.RTCRtpReceiver;'
+          'if(!P||!R||!R.getCapabilities)return;'
+          'function pref(pc){try{var all=R.getCapabilities("video").codecs,h=[],o=[];'
+          'all.forEach(function(x){(/h264/i.test(x.mimeType)?h:o).push(x)});if(!h.length)return;'
+          'pc.getTransceivers().forEach(function(t){if(t.receiver&&t.receiver.track&&t.receiver.track.kind==="video"&&t.setCodecPreferences)'
+          'try{t.setCodecPreferences(h.concat(o))}catch(e){}})}catch(e){}}'
+          '["createOffer","createAnswer"].forEach(function(n){var f=P.prototype[n];P.prototype[n]=function(){pref(this);return f.apply(this,arguments)}});'
+          # mulai di 800 kbps supaya detik-detik awal tidak kotak-kotak
+          'var sr=P.prototype.setRemoteDescription;P.prototype.setRemoteDescription=function(d){var a=[].slice.call(arguments);'
+          'try{if(d&&d.sdp)a[0]={type:d.type,sdp:d.sdp.replace(/(a=fmtp:[0-9]+ [^\\r\\n]*profile-level-id=[0-9a-fA-F]+)/g,"$1;x-google-start-bitrate=800")}}catch(e){}'
+          'return sr.apply(this,a)}})();</script>\n'
+          # blur di atas video yang bergerak dihitung ulang tiap frame
+          '<style id="ln-vcsmooth-css">#cl.vid #vc *{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}</style>\n')
+    k = c.rfind("</body>")
+    if k >= 0:
+        c = c[:k] + JS + c[k:]
+        chat.write_text(c, encoding="utf-8")
+        print("patch-perf: video call chat -> H.264, 480p24, tanpa blur di atas video")
