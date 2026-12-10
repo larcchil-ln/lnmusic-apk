@@ -320,7 +320,7 @@ h = index.read_text(encoding="utf-8")
 if "ln-mini-auto" not in h:
     MINI = r"""<script id="ln-mini-auto">(function(){
   var H = document.documentElement, last = null;
-  function has(){ try { return !!currentTrack; } catch (e) { return false; } }
+  function has(){ try { return !!currentTrack || !!(window.lnLastTrack && window.lnLastTrack.hasPending && window.lnLastTrack.hasPending()); } catch (e) { return false; } }
   function sync(){ var v = !has(); if (v === last) return; last = v; H.classList.toggle('ln-nomini', v); }
   function hook(){ return window.lnWrapOnce && window.lnWrapOnce('playTrack', 'mini-auto', function(o){
     return function(){ var r = o.apply(this, arguments); sync(); return r; }; }); }
