@@ -32,6 +32,8 @@ FIELDS = r'''  // ===== Pemilih foto bawaan Android (Photo Picker) =====
   private androidx.activity.result.ActivityResultLauncher<androidx.activity.result.PickVisualMediaRequest> lnPickOne;
   private androidx.activity.result.ActivityResultLauncher<androidx.activity.result.PickVisualMediaRequest> lnPickMany;
   private androidx.activity.result.ActivityResultLauncher<String[]> lnPickDoc;
+  // true = pemilih video dari room nonton bareng/offline: JANGAN dikompres & tanpa batas 200 MB
+  private boolean lnPickNoCompress = false;
 
   // Callback WebView WAJIB dipanggil tepat sekali (null = batal), kalau tidak input file macet.
   // Foto disalin dulu ke cache app oleh sisi native: WebView sering gagal membaca content:// dari
@@ -40,6 +42,7 @@ FIELDS = r'''  // ===== Pemilih foto bawaan Android (Photo Picker) =====
     final android.webkit.ValueCallback<android.net.Uri[]> cb = lnPickCb;
     lnPickCb = null;
     if (cb == null) return;
+    final boolean lnNoComp = lnPickNoCompress;
     if (list == null || list.isEmpty()) { cb.onReceiveValue(null); return; }
     new Thread(new Runnable() {
       @Override public void run() {
@@ -125,7 +128,7 @@ swap("    super.onCreate(savedInstanceState);\n", "    super.onCreate(savedInsta
 CHOOSER = r'''
       @Override
       public boolean onShowFileChooser(WebView w, android.webkit.ValueCallback<android.net.Uri[]> cb, WebChromeClient.FileChooserParams p) {
-        boolean img = false, vid = false, other = false;
+        boolean img = false, vid = false, other = false, wild = false, ext = false;
         String[] types = p.getAcceptTypes();
         if (types != null) {
           for (String s : types) {
@@ -133,10 +136,10 @@ CHOOSER = r'''
             s = s.trim().toLowerCase();
             if (s.isEmpty()) continue;
             if (s.startsWith("image/")) img = true;
-            else if (s.startsWith("video/")) vid = true;
+            else if (s.startsWith("video/")) { vid = true; if (s.equals("video/*")) wild = true; }
             else if (s.startsWith(".")) {   // mis. ".mkv" di samping "video/*"
               String e = s.substring(1);
-              if ("|mp4|m4v|mkv|mov|webm|3gp|avi|".indexOf("|" + e + "|") >= 0) vid = true;
+              if ("|mp4|m4v|mkv|mov|webm|3gp|avi|".indexOf("|" + e + "|") >= 0) { vid = true; if (e.equals("mp4") || e.equals("m4v")) ext = true; }
               else if ("|jpg|jpeg|png|gif|webp|heic|heif|".indexOf("|" + e + "|") >= 0) img = true;
               else other = true;
             }
@@ -145,6 +148,8 @@ CHOOSER = r'''
         }
         // Kamera langsung (capture), dokumen, atau audio: biarkan Capacitor yang menangani
         if (p.isCaptureEnabled() || other || (!img && !vid)) return super.onShowFileChooser(w, cb, p);
+        // Room nonton bareng/offline memakai accept 'video/mp4,.mp4,.m4v' (tanpa 'video/*'); chat memakai 'video/*'.
+        lnPickNoCompress = vid && !img && ext && !wild;
         // Video-saja: pemilih file sistem (OpenDocument), alamat file dikembalikan LANGSUNG ke WebView
         // lalu disalin ke cache oleh lnPickDone (dibersihkan otomatis setelah 6 jam).
         if (vid && !img) {

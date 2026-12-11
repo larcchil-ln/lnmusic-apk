@@ -10,6 +10,7 @@ supaya hasil <= 45 MB -> hasil kecil diserahkan ke web -> diunggah. Sisi web tid
   - Ada dialog progres + tombol Batal. Dibatalkan/gagal: video asli <= 50 MB tetap dikirim apa adanya.
   - Video terlalu panjang untuk muat di 45 MB (sekitar 13 menit) ditolak dengan pesan jelas.
   - Pakai Media3 Transformer (encoder hardware), jadi cepat dan hemat baterai.
+  - TIDAK berlaku untuk pemilih video di room (nonton bareng/offline, accept '.mp4/.m4v'): tanpa kompres & tanpa batas 200 MB.
   - Hanya berlaku untuk video yang dipilih lewat galeri/pemilih file sistem (pemilih bawaan APK),
     bukan video yang direkam langsung dari kamera in-app.
 
@@ -245,7 +246,7 @@ swap("  private void lnRm(java.io.File f) {\n", COMPRESS + "  private void lnRm(
 
 # 2) pakai kompresi di loop penyalinan lnPickDone
 OLD_LOOP = "          out[i] = big ? list.get(i) : lnCopy(list.get(i), new java.io.File(dir, now + \"_\" + i));\n"
-NEW_LOOP = r'''          if (mi != null && mi.startsWith("video/") && sz > LN_VID_SKIP) {
+NEW_LOOP = r'''          if (!lnNoComp && mi != null && mi.startsWith("video/") && sz > LN_VID_SKIP) {
             android.net.Uri cv = lnCompressVideo(list.get(i), new java.io.File(new java.io.File(dir, now + "_" + i), "video_" + now + "_" + i + ".mp4"), sz);
             if (cv == null) { abort = true; break; }   // dibatalkan / ditolak
             if (cv == list.get(i)) out[i] = big ? list.get(i) : lnCopy(list.get(i), new java.io.File(dir, now + "_" + i));
