@@ -107,6 +107,7 @@ jobs:
           python3 ../patch-schedule.py .
           python3 ../patch-perf.py .
           python3 ../patch-callcool.py .
+          python3 ../patch-callhead.py .
           python3 ../patch-voicenative.py .
           python3 ../patch-btcall.py .
           python3 ../patch-mutefx.py .
