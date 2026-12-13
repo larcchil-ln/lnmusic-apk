@@ -11,6 +11,8 @@ Patch ini menutup sisanya, terutama untuk telepon SUARA:
   2. Animasi cincin "berdering" memakai box-shadow (mahal digambar) -> dibuat bertahap (steps),
      jauh lebih sedikit repaint, tampilan tetap mirip.
   3. Cek kualitas jaringan (getStats) 4 detik sekali -> 10 detik sekali.
+  4. Layar telepon penuh sampai ke tepi atas (di balik status bar Android): padding atas MainActivity dilepas
+     lewat window.LNBars.full(true) selama telepon penuh, dikembalikan saat diperkecil / ditutup (lihat patch-edge.py).
 
 Yang diubah (hanya salinan di dalam APK): www/chat.html.
 Jalankan di folder project SETELAH patch-perf.py dan SEBELUM minify:
@@ -48,7 +50,7 @@ CSS='html.ln-callfull *'+X+',html.ln-callfull *'+X+'::before,html.ln-callfull *'
  +'-webkit-backdrop-filter:none!important;backdrop-filter:none!important}';
 var P=null;try{if(window.parent!==window)P=window.parent.document}catch(e){}
 function inj(d){try{if(d.getElementById('ln-callcool-css'))return;var s=d.createElement('style');s.id='ln-callcool-css';s.textContent=CSS;(d.head||d.documentElement).appendChild(s)}catch(e){}}
-function set(on){[document,P].forEach(function(d){if(!d)return;try{inj(d);d.documentElement.classList.toggle('ln-callfull',!!on)}catch(e){}})}
+function set(on){[document,P].forEach(function(d){if(!d)return;try{inj(d);d.documentElement.classList.toggle('ln-callfull',!!on)}catch(e){}});try{var B=window.LNBars||(P&&P.LNBars);if(B&&B.full){if(on&&B.sbh){var h=B.sbh();[document,P].forEach(function(d){try{d&&d.documentElement.style.setProperty('--ln-sbt',h+'px')}catch(e){}})}B.full(!!on)}}catch(e){}}
 var cur=null,mo=new MutationObserver(chk);
 function chk(){var c=document.getElementById('cl');set(!!c&&!c.hidden&&!c.classList.contains('minimized'))}
 function attach(){var c=document.getElementById('cl');if(c===cur)return;mo.disconnect();cur=c;if(c)mo.observe(c,{attributes:true,attributeFilter:['hidden','class']});chk()}

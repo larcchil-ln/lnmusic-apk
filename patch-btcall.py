@@ -15,6 +15,9 @@ Aturan baru (telepon suara, dan video call lewat jalur WebView):
     peredam gema hardware tidak melihat suara yang keluar lewat Bluetooth (risiko lawan bicara
     mendengar dirinya sendiri).
   - Rutingan room tidak lagi berebut dengan telepon yang sedang berjalan.
+  - (LN-BTVOICE) Suara lawan bicara di telepon native (WebRTC) dulu tetap keluar di speaker HP walau Bluetooth
+    tersambung, karena AudioTrack memakai USAGE_VOICE_COMMUNICATION. Sekarang memakai USAGE_MEDIA saat ada
+    speaker Bluetooth dan AudioTrack diarahkan eksplisit ke A2DP (loudspeaker nyala -> speaker HP).
 
 Yang diubah (hanya salinan di dalam APK):
   android/.../LnCallService.java, LnCallPlugin.java, LnVoicePlugin.java
@@ -101,7 +104,18 @@ else:
 
   /** Tentukan rute audio dari: loudspeaker (spk), headset kabel, dan speaker Bluetooth. */
   @SuppressWarnings("deprecation")
-  private synchronized void route() {
+  private void route() {
+    routeInner();
+    pushVoiceRoute();
+  }
+
+  /** Suara lawan bicara (WebRTC native) ikut rute yang dipilih: loudspeaker -> speaker HP, speaker Bluetooth -> A2DP. */
+  private void pushVoiceRoute() {
+    try { LnVoicePlugin.applyRoute(this, spk, a2dpMode); } catch (Throwable t) { }
+  }
+
+  @SuppressWarnings("deprecation")
+  private synchronized void routeInner() {
     if (am == null) return;
     try {
       if (spk) {                                   // loudspeaker -> speaker HP
@@ -155,6 +169,7 @@ else:
         if (!started || !a2dpMode) { enfRun = null; return; }
         try {
           if (am.getMode() != AudioManager.MODE_NORMAL) am.setMode(AudioManager.MODE_NORMAL);
+          pushVoiceRoute();
           if (Build.VERSION.SDK_INT >= 31) {
             AudioDeviceInfo cd = am.getCommunicationDevice();
             if (cd != null && cd.getType() == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) am.clearCommunicationDevice();
@@ -274,14 +289,89 @@ else:
     pl_path.write_text(pl, encoding="utf-8")
     print("patch-btcall: LnCallPlugin dipatch (rutingan room mengalah saat telepon aktif)")
 
-# ------------------------------------------------------------------ LnVoicePlugin (AEC software bila ada speaker Bluetooth)
+# ------------------------------------------------------------------ LnVoicePlugin (AEC software + suara ke speaker Bluetooth)
 vo_path, vo = load("LnVoicePlugin.java")
 if "wantSoftAec" in vo:
-    print("patch-btcall: LnVoicePlugin sudah dipatch, dilewati")
+    print("patch-btcall: LnVoicePlugin AEC sudah dipatch, dilewati")
 else:
     vo = swap(vo, ".setUseHardwareAcousticEchoCanceler(true)",
               ".setUseHardwareAcousticEchoCanceler(!LnCallService.wantSoftAec(ctx))", "LnVoicePlugin.aec")
-    vo_path.write_text(vo, encoding="utf-8")
     print("patch-btcall: LnVoicePlugin dipatch (AEC software saat ada speaker Bluetooth)")
+
+if "LN-BTVOICE" in vo:
+    print("patch-btcall: LnVoicePlugin rute suara sudah dipatch, dilewati")
+else:
+    # Penyebab suara lawan bicara tetap di speaker HP: AudioTrack WebRTC memakai USAGE_VOICE_COMMUNICATION,
+    # dan Android tidak mengirim usage itu ke speaker Bluetooth A2DP walau mode audio sudah NORMAL.
+    # Perbaikan: pakai USAGE_MEDIA bila ada speaker Bluetooth, lalu arahkan AudioTrack secara eksplisit
+    # (loudspeaker -> speaker HP, selain itu -> perangkat A2DP). Mikrofon tidak disentuh (tetap mic HP).
+    HELPERS = r'''  // LN-BTVOICE : suara lawan bicara ikut speaker Bluetooth, mic tetap mic HP
+  static volatile JavaAudioDeviceModule curAdm;
+  private static JavaAudioDeviceModule cachedFor;
+  private static android.media.AudioTrack cachedTrack;
+
+  static android.media.AudioAttributes btAttrs(Context c) {
+    boolean media = false;
+    try { media = LnCallService.wantSoftAec(c); } catch (Throwable t) { }
+    return new android.media.AudioAttributes.Builder()
+        .setUsage(media ? android.media.AudioAttributes.USAGE_MEDIA : android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION)
+        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+        .build();
+  }
+
+  /** AudioTrack milik WebRTC dicari lewat tipe field (tahan terhadap minify). Null bila belum diputar. */
+  private static synchronized android.media.AudioTrack findTrack() {
+    JavaAudioDeviceModule m = curAdm;
+    if (m == null) { cachedFor = null; cachedTrack = null; return null; }
+    if (cachedFor == m && cachedTrack != null && cachedTrack.getState() == android.media.AudioTrack.STATE_INITIALIZED) return cachedTrack;
+    cachedFor = m;
+    cachedTrack = null;
+    try {
+      for (java.lang.reflect.Field f : m.getClass().getDeclaredFields()) {
+        if (f.getType().isPrimitive() || java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
+        f.setAccessible(true);
+        Object o = f.get(m);
+        if (o == null) continue;
+        for (java.lang.reflect.Field g : o.getClass().getDeclaredFields()) {
+          if (g.getType() != android.media.AudioTrack.class) continue;
+          g.setAccessible(true);
+          Object t = g.get(o);
+          if (t instanceof android.media.AudioTrack) { cachedTrack = (android.media.AudioTrack) t; return cachedTrack; }
+        }
+      }
+    } catch (Throwable t) { }
+    return null;
+  }
+
+  /** loud=true -> speaker HP; a2dp=true -> speaker Bluetooth; selain itu rute bawaan Android. */
+  static void applyRoute(Context c, boolean loud, boolean a2dp) {
+    if (android.os.Build.VERSION.SDK_INT < 23) return;
+    try {
+      android.media.AudioTrack at = findTrack();
+      if (at == null) return;
+      android.media.AudioManager am = (android.media.AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
+      int ty = loud ? android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER : (a2dp ? android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP : -1);
+      android.media.AudioDeviceInfo want = null;
+      if (ty >= 0 && am != null) {
+        for (android.media.AudioDeviceInfo d : am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)) {
+          if (d.getType() == ty) { want = d; break; }
+        }
+      }
+      android.media.AudioDeviceInfo cur = at.getPreferredDevice();
+      boolean same = want == null ? cur == null : (cur != null && cur.getId() == want.getId());
+      if (!same) at.setPreferredDevice(want);
+    } catch (Throwable t) { }
+  }
+
+'''
+    vo = swap(vo, "  private static synchronized void ensureInit(Context ctx) {",
+              HELPERS + "  private static synchronized void ensureInit(Context ctx) {", "LnVoicePlugin.helpers")
+    vo = swap(vo, ".setUseHardwareNoiseSuppressor(true)\n          .createAudioDeviceModule();",
+              ".setUseHardwareNoiseSuppressor(true)\n          .setAudioAttributes(btAttrs(ctx))\n          .createAudioDeviceModule();\n      curAdm = adm;",
+              "LnVoicePlugin.attrs")
+    vo = swap(vo, "pc = null; track = null; src = null; factory = null; adm = null;",
+              "pc = null; track = null; src = null; factory = null; adm = null; curAdm = null;", "LnVoicePlugin.close")
+    print("patch-btcall: LnVoicePlugin dipatch (suara lawan bicara -> speaker Bluetooth, mic tetap HP)")
+vo_path.write_text(vo, encoding="utf-8")
 
 print("patch-btcall: selesai")

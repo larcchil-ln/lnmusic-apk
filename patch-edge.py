@@ -55,6 +55,9 @@ swap("    WindowCompat.setDecorFitsSystemWindows(getWindow(), true);\n    bars(f
 # 5) fungsi baru
 NEW = r'''  // Warna pita status bar (atas) & area gestur (bawah) bisa diganti halaman lewat window.LNBars.set('#atas', '#bawah').
   // Dipakai tab Chat supaya pita atas menyatu dengan header seperti WhatsApp (bukan pita hitam).
+  private volatile int lnTopPx = 0;   // tinggi status bar/poni terakhir (px)
+  private volatile boolean lnCallFull = false;   // true saat layar telepon penuh terbuka
+
   private void lnBars(final WebView w) {
     try {
       w.addJavascriptInterface(new Object() {
@@ -66,6 +69,21 @@ NEW = r'''  // Warna pita status bar (atas) & area gestur (bawah) bisa diganti h
                 android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, new int[] { t, b });
               getWindow().getDecorView().setBackground(g);
               getWindow().setNavigationBarColor(b);
+            } catch (Exception e) {}
+          }});
+        }
+        // Tinggi status bar dalam piksel CSS (dp), dipakai layar telepon supaya headernya tepat di bawah jam/sinyal.
+        @android.webkit.JavascriptInterface public int sbh() {
+          try { return Math.round(lnTopPx / getResources().getDisplayMetrics().density); } catch (Exception e) { return 0; }
+        }
+        // Layar telepon penuh: status bar tidak lagi jadi padding, jadi layar telepon sampai ke tepi atas layar.
+        @android.webkit.JavascriptInterface public void full(final boolean on) {
+          runOnUiThread(new Runnable() { @Override public void run() {
+            try {
+              if (lnCallFull == on) return;
+              lnCallFull = on;
+              View r = findViewById(android.R.id.content);
+              if (r != null) ViewCompat.requestApplyInsets(r);
             } catch (Exception e) {}
           }});
         }
@@ -89,7 +107,8 @@ NEW = r'''  // Warna pita status bar (atas) & area gestur (bawah) bisa diganti h
     if (root == null) return;
     ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
       Insets i = insets.getInsets(WindowInsetsCompat.Type.statusBars() | WindowInsetsCompat.Type.navigationBars() | WindowInsetsCompat.Type.ime() | WindowInsetsCompat.Type.displayCutout());
-      v.setPadding(i.left, i.top, i.right, i.bottom);   // status bar + poni jadi padding atas: isi app mulai TEPAT di bawah jam/sinyal
+      lnTopPx = i.top;
+      v.setPadding(i.left, lnCallFull ? 0 : i.top, i.right, i.bottom);   // status bar + poni jadi padding atas: isi app mulai TEPAT di bawah jam/sinyal
       // status bar, poni & bilah navigasi sudah jadi padding: jangan teruskan ke WebView (env(safe-area-inset-*) jadi 0, tidak dobel)
       return new WindowInsetsCompat.Builder(insets)
         .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.NONE)
