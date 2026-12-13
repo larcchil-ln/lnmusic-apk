@@ -9,6 +9,7 @@ Yang diubah (hanya salinan di dalam APK):
   1. android/.../LnSecurePlugin.java (plugin baru)
   2. MainActivity.java : registerPlugin(LnSecurePlugin.class)
   3. www/chat.html : zoom(u, once, ...) menyalakan flag kalau once=true; zoomClose() mematikannya
+     (Capacitor dicari juga di window.parent karena chat.html hidup di dalam iframe)
 
 Jalankan di folder project SETELAH patch-share.py dan SEBELUM minify:
     python3 ../patch-secure.py .
@@ -62,8 +63,11 @@ else:
     zm = re.search(r"function zoom\(u,once([^)]*)\)\{", c)
     if not zm or c.count("function zoomClose(){") != 1:
         die("fungsi zoom()/zoomClose() di chat.html tidak ditemukan / berubah")
-    HELPER = ("function lnSecure(on){try{var P=window.Capacitor&&Capacitor.Plugins&&Capacitor.Plugins.LnSecure;"
-              "if(P&&P.setSecure)P.setSecure({on:!!on}).catch(function(){})}catch(e){}}\n")
+    # chat.html berjalan di dalam <iframe id="ln-chat-frame"> milik index.html; objek Capacitor ada di
+    # window.parent, bukan di iframe. Tanpa fallback ke parent, FLAG_SECURE tidak pernah menyala.
+    HELPER = ("function lnSecure(on){try{var C=window.Capacitor||(window.parent!==window&&window.parent.Capacitor);"
+              "var P=C&&((C.Plugins&&C.Plugins.LnSecure)||(C.registerPlugin&&C.registerPlugin('LnSecure')));"
+              "if(P&&P.setSecure){var r=P.setSecure({on:!!on});if(r&&r.catch)r.catch(function(){})}}catch(e){}}\n")
     c = c.replace(zm.group(0), HELPER + zm.group(0) + "lnSecure(!!once);", 1)
     c = c.replace("function zoomClose(){", "function zoomClose(){lnSecure(false);", 1)
     chat.write_text(c, encoding="utf-8")
