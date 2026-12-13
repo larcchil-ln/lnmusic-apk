@@ -93,6 +93,7 @@ jobs:
           python3 ../patch-freshchat.py .
           python3 ../patch-nativelogout.py .
           python3 ../patch-share.py .
+          python3 ../patch-secure.py .
           python3 ../patch-videoviewer.py .
           python3 ../patch-videocompress.py gradle .
           python3 ../patch-openfile.py .
@@ -105,6 +106,9 @@ jobs:
           python3 ../patch-openlink.py web .
           python3 ../patch-schedule.py .
           python3 ../patch-perf.py .
+          python3 ../patch-callcool.py .
+          python3 ../patch-voicenative.py .
+          python3 ../patch-mutefx.py .
           python3 ../patch-offline-cache.py .
           npm install --no-save --no-audit --no-fund --silent --prefix /tmp/esb esbuild@0.24.0 || echo '::warning::esbuild gagal dipasang, minify dilewati'
           python3 ../minify-www.py . /tmp/esb/node_modules/.bin/esbuild
@@ -167,6 +171,9 @@ jobs:
           }
           # Kode native LNMusic (login, push, call, share, service musik)
           -keep class com.lnmusic.app.** { *; }
+          # WebRTC native (telepon suara)
+          -keep class org.webrtc.** { *; }
+          -dontwarn org.webrtc.**
           # Jembatan JS <-> Android
           -keepclassmembers class * { @android.webkit.JavascriptInterface <methods>; }
           # Firebase / push
