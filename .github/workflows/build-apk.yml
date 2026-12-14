@@ -106,6 +106,7 @@ jobs:
           python3 ../patch-openlink.py web .
           python3 ../patch-schedule.py .
           python3 ../patch-perf.py .
+          python3 ../patch-homecache.py .
           python3 ../patch-callcool.py .
           python3 ../patch-callhead.py .
           python3 ../patch-voicenative.py .
@@ -114,6 +115,7 @@ jobs:
           python3 ../patch-callfix.py .
           python3 ../patch-videonative.py .
           python3 ../patch-offline-cache.py .
+          python3 ../patch-boot.py .
           npm install --no-save --no-audit --no-fund --silent --prefix /tmp/esb esbuild@0.24.0 || echo '::warning::esbuild gagal dipasang, minify dilewati'
           python3 ../minify-www.py . /tmp/esb/node_modules/.bin/esbuild
           npx cap sync android
