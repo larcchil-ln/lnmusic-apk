@@ -66,45 +66,54 @@ import java.net.URL;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import android.graphics.Bitmap;
+import android.graphics.Path;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.StyleSpan;
+import android.text.style.UnderlineSpan;
+import java.util.Random;
 
 /**
  * Login native LNMusic (Masuk / Daftar) memakai akun Supabase yang sama dengan LNChat.
+ * Tampilan: lampu gantung + maskot robot + kartu kaca di atas latar kaca berembun.
  * Menjadi activity peluncur: kalau sesi sudah ada, langsung diteruskan ke MainActivity tanpa menampilkan apa pun.
  * Sesi disimpan lewat NativeAuthPlugin lalu dipasang ke localStorage WebView oleh ln-auth.js (hasil patch-nativelogin.py).
  */
 public class LoginActivity extends Activity {
   static final String EXTRA_LOGGED_OUT = "ln_logged_out";
   private static final String HOME = "https://lnmusic.web.id";
-  private static final int G = 0xFF22D36A, ERR = 0xFFFB7185, MUTED = 0xFF8DA196, SUBC = 0xFFA9BCB0, HINTC = 0xFF7F9187, LINE = 0x0022D36A, ACT = 0xFF04210F;
+  private static final int G = 0xFF3DF2B6, ERR = 0xFFFB7185, MUTED = 0xFF8DA196, SUBC = 0xFFB4C4BC, HINTC = 0xFF7C8F87, LINE = 0x4D3DF2B6, ACT = 0xFF03241A;
   private static final PathInterpolator EASE = new PathInterpolator(0.2f, 0.9f, 0.25f, 1f);
   private static final int ID_NAME = 0x4C4E0001, ID_USER = 0x4C4E0002, ID_MAIL = 0x4C4E0003, ID_PASS = 0x4C4E0004;
+
+  // Teks tampilan (gaya video). Ubah di sini kalau mau diganti bahasa Indonesia.
+  private static final String[] T_IN = { "Welcome ", "Back." }, T_UP = { "Create ", "Account." };
+  private static final String SUB_IN = "Pull the cord to illuminate your path", SUB_UP = "Step into the light and make it yours";
+  private static final String BTN_IN = "SIGN IN  \u2192", BTN_UP = "SIGN UP  \u2192";
 
   private final Handler ui = new Handler(Looper.getMainLooper());
   private final ExecutorService ex = Executors.newFixedThreadPool(2);
   private volatile boolean dead;
   private boolean busy, up = false, passShown;
   private volatile Cfg cfg;
-  private int seqU, seqN;
+  private int seqU, seqN, cardInnerW;
   private Runnable timerU, timerN;
   private ValueAnimator expandAnim;
-  private View formLogo;
-  private long lastNudge;
   private Runnable shineRun;
 
   private BgView bg;
+  private StageView stage;
   private ScrollView scroll;
-  private FrameLayout content, tabs, btn;
-  private LinearLayout card, upBox;
-  private TextView title, tabIn, tabUp, msg, hintName, hintUser, btnLabel, btnBusyTxt, btnOk;
+  private LinearLayout content, upBox;
+  private GlassCard card;
+  private FrameLayout btn;
+  private TextView title, sub, msg, hintName, hintUser, btnLabel, btnBusyTxt, btnOk, switchLink;
   private EyeView eye;
-  private View indicator;
   private ProgressBar spinner;
   private LinearLayout btnBusy;
   private Field fName, fUser, fMail, fPass;
-  private FrameLayout landing;
-  private LinearLayout landBottom;
-  private TextView landTag;
-  private boolean onLanding = true;
 
   // ======================================================= siklus hidup
   @Override
@@ -118,7 +127,7 @@ public class LoginActivity extends Activity {
     w.setNavigationBarColor(Color.TRANSPARENT);
     if (Build.VERSION.SDK_INT >= 29) w.setNavigationBarContrastEnforced(false);
     if (Build.VERSION.SDK_INT >= 28) w.getAttributes().layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
-    w.setBackgroundDrawable(new ColorDrawable(0xFF050507));
+    w.setBackgroundDrawable(new ColorDrawable(0xFF0A0B0C));
     w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
     WindowCompat.getInsetsController(w, w.getDecorView()).setAppearanceLightStatusBars(false);
     WindowCompat.getInsetsController(w, w.getDecorView()).setAppearanceLightNavigationBars(false);
@@ -129,8 +138,8 @@ public class LoginActivity extends Activity {
 
     setContentView(buildUi());
     setMode(false, true);
-    if (getIntent() != null && getIntent().getBooleanExtra(EXTRA_LOGGED_OUT, false)) { landTag.setText("Kamu sudah keluar."); landTag.setVisibility(View.VISIBLE); }
-    showLanding(true);
+    if (getIntent() != null && getIntent().getBooleanExtra(EXTRA_LOGGED_OUT, false)) say("Kamu sudah keluar.", true);
+    intro();
   }
 
   @Override
@@ -202,6 +211,7 @@ public class LoginActivity extends Activity {
     } catch (Exception e) { /* tidak penting */ }
   }
 
+
   // ======================================================= tampilan
   private View buildUi() {
     final FrameLayout root = new FrameLayout(this);
@@ -215,38 +225,40 @@ public class LoginActivity extends Activity {
     scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
     root.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
 
-    content = new FrameLayout(this);
+    content = new LinearLayout(this);
+    content.setOrientation(LinearLayout.VERTICAL);
+    content.setGravity(Gravity.CENTER_HORIZONTAL);
+    content.setClipChildren(false);
     scroll.addView(content, new FrameLayout.LayoutParams(-1, -2));
 
+    // lampu + robot (tap lampu / kabelnya untuk menyalakan atau mematikan cahaya)
+    stage = new StageView(this, reduceMotion(), bg);
+    content.addView(stage, new LinearLayout.LayoutParams(-1, -2));
+
     final int cardW = Math.min(dp(400), getResources().getDisplayMetrics().widthPixels - dp(40));
-    card = new LinearLayout(this);
+    cardInnerW = cardW - dp(44);
+    card = new GlassCard(this);
     card.setOrientation(LinearLayout.VERTICAL);
-    card.setPadding(dp(8), dp(8), dp(8), dp(8));
+    card.setPadding(dp(22), dp(24), dp(22), dp(18));
     card.setClipChildren(false);
-    card.setClipToPadding(false);   // tanpa ini kolom yang membesar saat fokus terpotong di tepi padding
-    content.setClipChildren(false);
-    FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(cardW, -2, Gravity.CENTER);
-    content.addView(card, clp);
+    card.setClipToPadding(false);
+    content.addView(card, lp(cardW, -2, 0, 0, 0, dp(28)));
 
-    // logo
-    formLogo = logo(dp(64));
-    card.addView(formLogo, lp(dp(64), dp(64), 0, 0, 0, dp(20)));
-
-    title = text("Masuk", 34, Color.parseColor("#F4F4F6"), true);
-    title.setLetterSpacing(-0.03f);
-    card.addView(title, lp(-1, -2, 0, 0, 0, dp(22)));
-
-    card.addView(buildTabs(), lp(-1, dp(48), 0, 0, 0, dp(18)));
+    title = text("", 30, Color.WHITE, true);
+    title.setLetterSpacing(-0.02f);
+    card.addView(title, lp(-1, -2, 0, 0, 0, dp(6)));
+    sub = text(SUB_IN, 13, SUBC, false);
+    card.addView(sub, lp(-1, -2, 0, 0, 0, dp(20)));
 
     // kolom khusus Daftar (animasi buka/tutup)
     upBox = new LinearLayout(this);
     upBox.setOrientation(LinearLayout.VERTICAL);
     upBox.setClipChildren(false);
-    fName = new Field(this, "Nama tampilan", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS | InputType.TYPE_TEXT_VARIATION_PERSON_NAME, false);
+    fName = new Field(this, "Your name", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS | InputType.TYPE_TEXT_VARIATION_PERSON_NAME, false, Field.ICON_USER);
     fName.et.setId(ID_NAME);
     fName.et.setFilters(new InputFilter[] { new InputFilter.LengthFilter(40) });
     fName.et.setImeOptions(EditorInfo.IME_ACTION_NEXT);
-    fUser = new Field(this, "Username", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS, false);
+    fUser = new Field(this, "username", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS, false, Field.ICON_AT);
     fUser.et.setId(ID_USER);
     fUser.et.setImeOptions(EditorInfo.IME_ACTION_NEXT);
     fUser.et.setFilters(new InputFilter[] { new InputFilter.LengthFilter(20), new InputFilter() {
@@ -258,18 +270,16 @@ public class LoginActivity extends Activity {
     } });
     hintName = hintView();
     hintUser = hintView();
-    upBox.addView(fName, lp(-1, dp(56), 0, 0, 0, dp(12)));
-    upBox.addView(hintName, lp(-1, -2, dp(4), -dp(6), dp(4), dp(10)));
-    upBox.addView(fUser, lp(-1, dp(56), 0, 0, 0, dp(12)));
-    upBox.addView(hintUser, lp(-1, -2, dp(4), -dp(6), dp(4), dp(10)));
+    upBox.addView(labeled("DISPLAY NAME", fName, hintName), lp(-1, -2, 0, 0, 0, dp(14)));
+    upBox.addView(labeled("USERNAME", fUser, hintUser), lp(-1, -2, 0, 0, 0, dp(14)));
     card.addView(upBox, lp(-1, 0, 0, 0, 0, 0));
 
-    fMail = new Field(this, "Email", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, false);
+    fMail = new Field(this, "you@example.com", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, false, Field.ICON_MAIL);
     fMail.et.setId(ID_MAIL);
     fMail.et.setImeOptions(EditorInfo.IME_ACTION_NEXT);
-    card.addView(fMail, lp(-1, dp(56), 0, 0, 0, dp(12)));
+    card.addView(labeled("EMAIL", fMail, null), lp(-1, -2, 0, 0, 0, dp(14)));
 
-    fPass = new Field(this, "Kata sandi (min. 6 karakter)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD, true);
+    fPass = new Field(this, "Min. 6 characters", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD, true, Field.ICON_LOCK);
     fPass.et.setId(ID_PASS);
     fPass.et.setImeOptions(EditorInfo.IME_ACTION_GO);
     fPass.et.setOnEditorActionListener(new TextView.OnEditorActionListener() {
@@ -281,33 +291,38 @@ public class LoginActivity extends Activity {
     eye = new EyeView(this);
     eye.setContentDescription("Tampilkan kata sandi");
     eye.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { togglePass(); } });
-    fPass.addView(eye, new FrameLayout.LayoutParams(dp(52), -1, Gravity.END | Gravity.CENTER_VERTICAL));
-    card.addView(fPass, lp(-1, dp(56), 0, 0, 0, dp(12)));
+    fPass.addView(eye, new FrameLayout.LayoutParams(dp(48), -1, Gravity.END | Gravity.CENTER_VERTICAL));
+    card.addView(labeled("PASSWORD", fPass, null), lp(-1, -2, 0, 0, 0, dp(14)));
 
     msg = text("", 13, ERR, false);
     msg.setLineSpacing(0, 1.2f);
     msg.setVisibility(View.GONE);
     msg.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-    card.addView(msg, lp(-1, -2, dp(2), dp(2), dp(2), dp(12)));
+    card.addView(msg, lp(-1, -2, dp(2), 0, dp(2), dp(12)));
 
-    card.addView(buildButton(), lp(-1, dp(54), 0, 0, 0, 0));
+    card.addView(buildButton(), lp(-1, dp(52), 0, dp(4), 0, 0));
 
+    switchLink = text("", 13, SUBC, false);
+    switchLink.setGravity(Gravity.CENTER);
+    switchLink.setPadding(0, dp(10), 0, dp(6));
+    switchLink.setClickable(true);
+    switchLink.setFocusable(true);
+    switchLink.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { if (!busy) setMode(!up, false); } });
+    card.addView(switchLink, lp(-1, -2, 0, dp(10), 0, 0));
 
-    // efek ketik pada equalizer + animasi kolom + gulir otomatis
+    // ketikan: equalizer/cahaya ikut berdenyut, robot melirik mengikuti isian
     Field[] all = { fName, fUser, fMail, fPass };
     for (final Field f : all) {
       f.et.addTextChangedListener(new TextWatcher() {
         @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
-        @Override public void onTextChanged(CharSequence s, int a, int b, int c) { bg.pulse(0.5f); nudgeLogo(); }
+        @Override public void onTextChanged(CharSequence s, int a, int b, int c) { bg.pulse(0.5f); stage.typed(s.length()); }
         @Override public void afterTextChanged(Editable s) { f.setBad(false); }
       });
-      f.onFocus = new Runnable() { @Override public void run() { reveal(f); } };
+      f.onFocus = new Runnable() { @Override public void run() { reveal(f); refreshMood(); } };
+      f.onBlur = new Runnable() { @Override public void run() { refreshMood(); } };
     }
     fUser.et.addTextChangedListener(new SimpleWatcher() { @Override public void after() { live(true); } });
     fName.et.addTextChangedListener(new SimpleWatcher() { @Override public void after() { live(false); } });
-
-    root.addView(buildLanding(), new FrameLayout.LayoutParams(-1, -1));
-    scroll.setVisibility(View.GONE);
 
     // sisipan jendela: poni, bilah sistem, dan keyboard (ikut beranimasi halus)
     ViewCompat.setOnApplyWindowInsetsListener(root, new androidx.core.view.OnApplyWindowInsetsListener() {
@@ -322,68 +337,43 @@ public class LoginActivity extends Activity {
   private void applyInsets(WindowInsetsCompat in) {
     Insets sb = in.getInsets(WindowInsetsCompat.Type.systemBars());
     Insets ime = in.getInsets(WindowInsetsCompat.Type.ime());
-    int p = dp(20);
-    scroll.setPadding(sb.left + p, sb.top + p, sb.right + p, Math.max(sb.bottom, ime.bottom) + p);
-    if (landing != null) landing.setPadding(sb.left + p, sb.top + p, sb.right + p, sb.bottom + p);
+    // lampu menggantung dari tepi atas layar, jadi tanpa padding atas; stage menambah tinggi sebesar poni/status bar
+    scroll.setPadding(sb.left, 0, sb.right, Math.max(sb.bottom, ime.bottom) + dp(20));
+    stage.setTopInset(sb.top);
   }
 
-  private View buildTabs() {
-    tabs = new FrameLayout(this);
-    GradientDrawable tb = round(0x14FFFFFF, dp(18));
-    tabs.setBackground(tb);
-    tabs.setPadding(dp(4), dp(4), dp(4), dp(4));
-
-    indicator = new View(this);
-    GradientDrawable ib = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[] { 0xFF2EE77A, 0xFF17A34A });
-    ib.setCornerRadius(dp(14));
-    indicator.setBackground(ib);
-    tabs.addView(indicator, new FrameLayout.LayoutParams(0, -1));
-
-    LinearLayout row = new LinearLayout(this);
-    row.setOrientation(LinearLayout.HORIZONTAL);
-    tabIn = tabButton("Masuk");
-    tabUp = tabButton("Daftar");
-    row.addView(tabIn, new LinearLayout.LayoutParams(0, -1, 1f));
-    row.addView(tabUp, new LinearLayout.LayoutParams(0, -1, 1f));
-    tabs.addView(row, new FrameLayout.LayoutParams(-1, -1));
-    tabIn.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { if (!busy) setMode(false, false); } });
-    tabUp.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { if (!busy) setMode(true, false); } });
-
-    tabs.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
-      @Override public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
-        int w = (r - l - tabs.getPaddingLeft() - tabs.getPaddingRight()) / 2;
-        FrameLayout.LayoutParams ip = (FrameLayout.LayoutParams) indicator.getLayoutParams();
-        if (ip.width != w) { ip.width = w; indicator.setLayoutParams(ip); }
-        indicator.setTranslationX(up ? w : 0);
-      }
-    });
-    return tabs;
-  }
-
-  private TextView tabButton(String t) {
-    TextView b = text(t, 14, MUTED, true);
-    b.setGravity(Gravity.CENTER);
-    b.setClickable(true);
-    b.setFocusable(true);
-    return b;
+  /** Label kecil huruf kapital di atas kolom isian (gaya video) */
+  private LinearLayout labeled(String label, Field f, TextView hint) {
+    LinearLayout col = new LinearLayout(this);
+    col.setOrientation(LinearLayout.VERTICAL);
+    col.setClipChildren(false);
+    TextView l = text(label, 10.5f, 0xFF8FE3C6, true);
+    l.setLetterSpacing(0.14f);
+    col.addView(l, lp(-1, -2, dp(2), 0, 0, dp(6)));
+    col.addView(f, lp(-1, dp(48), 0, 0, 0, 0));
+    if (hint != null) col.addView(hint, lp(-1, -2, dp(4), dp(5), dp(4), 0));
+    return col;
   }
 
   private View buildButton() {
     btn = new FrameLayout(this);
-    GradientDrawable bb = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[] { 0xFF2EE77A, 0xFF17A34A });
-    bb.setCornerRadius(dp(16));
+    GradientDrawable bb = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[] { 0xFF5BF9C8, 0xFF1FD3A2 });
+    bb.setCornerRadius(dp(12));
     btn.setBackground(bb);
-    if (Build.VERSION.SDK_INT >= 21) { btn.setElevation(dp(6)); btn.setClipToOutline(true); }
+    btn.setElevation(dp(8));
+    if (Build.VERSION.SDK_INT >= 28) { btn.setOutlineSpotShadowColor(G); btn.setOutlineAmbientShadowColor(G); }
+    btn.setClipToOutline(true);
     btn.setClickable(true);
     btn.setFocusable(true);
 
     View shine = new View(this);
     shine.setTag("shine");
     shine.setAlpha(0f);
-    shine.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[] { 0x00FFFFFF, 0x55FFFFFF, 0x00FFFFFF }));
+    shine.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[] { 0x00FFFFFF, 0x66FFFFFF, 0x00FFFFFF }));
     btn.addView(shine, new FrameLayout.LayoutParams(dp(70), -1));
 
-    btnLabel = text("Masuk", 16, 0xFF04210F, true);
+    btnLabel = text(BTN_IN, 14, ACT, true);
+    btnLabel.setLetterSpacing(0.1f);
     btnLabel.setGravity(Gravity.CENTER);
     btn.addView(btnLabel, new FrameLayout.LayoutParams(-1, -1));
 
@@ -392,16 +382,16 @@ public class LoginActivity extends Activity {
     btnBusy.setGravity(Gravity.CENTER);
     spinner = new ProgressBar(this);
     spinner.setIndeterminate(true);
-    spinner.getIndeterminateDrawable().setColorFilter(0xFF04210F, PorterDuff.Mode.SRC_IN);
+    spinner.getIndeterminateDrawable().setColorFilter(ACT, PorterDuff.Mode.SRC_IN);
     btnBusy.addView(spinner, new LinearLayout.LayoutParams(dp(20), dp(20)));
-    btnBusyTxt = text("Memeriksa akun", 16, 0xFF04210F, true);
+    btnBusyTxt = text("Memeriksa akun", 14, ACT, true);
     btnBusyTxt.setPadding(dp(10), 0, 0, 0);
     btnBusy.addView(btnBusyTxt);
     btnBusy.setAlpha(0f);
     btnBusy.setTranslationY(dp(14));
     btn.addView(btnBusy, new FrameLayout.LayoutParams(-1, -1));
 
-    btnOk = text("\u2713", 26, 0xFF04210F, true);
+    btnOk = text("\u2713", 26, ACT, true);
     btnOk.setGravity(Gravity.CENTER);
     btnOk.setAlpha(0f);
     btnOk.setTranslationY(dp(14));
@@ -441,161 +431,39 @@ public class LoginActivity extends Activity {
     return p;
   }
 
-  // ======================================================= layar awal (Masuk / Daftar)
-  /** Logo LNMusic asli (drawable ln_login_logo dari patch-nativelogin.py); cadangan: tanda equalizer lama. */
-  private View logo(int px) {
-    int id = getResources().getIdentifier("ln_login_logo", "drawable", getPackageName());
-    if (id != 0) {
-      ImageView iv = new ImageView(this);
-      iv.setImageResource(id);
-      iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-      iv.setAdjustViewBounds(true);
-      iv.setContentDescription("LNMusic");
-      return iv;
-    }
-    return new MarkView(this, px / (float) dp(60));
-  }
 
-  private View buildLanding() {
-    landing = new FrameLayout(this);
-    int w = Math.min(dp(400), getResources().getDisplayMetrics().widthPixels - dp(48));
-
-    LinearLayout center = new LinearLayout(this);
-    center.setOrientation(LinearLayout.VERTICAL);
-    center.setGravity(Gravity.CENTER_HORIZONTAL);
-    final View mark = logo(dp(120));
-    center.addView(mark, lp(dp(120), dp(120), 0, 0, 0, dp(22)));
-    TextView name = text("LNMusic", 32, Color.WHITE, true);
-    name.setLetterSpacing(-0.02f);
-    center.addView(name, lp(-2, -2, 0, 0, 0, 0));
-    // hanya muncul sesudah keluar akun; selebihnya layar awal tanpa teks tambahan
-    landTag = text("", 14, SUBC, false);
-    landTag.setGravity(Gravity.CENTER);
-    landTag.setVisibility(View.GONE);
-    center.addView(landTag, lp(-2, -2, dp(24), dp(10), dp(24), 0));
-    FrameLayout.LayoutParams cl = new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER);
-    cl.bottomMargin = dp(96);
-    landing.addView(center, cl);
-
-    if (!reduceMotion()) {
-      mark.animate().cancel();
-      ObjectAnimator sx = ObjectAnimator.ofFloat(mark, View.SCALE_X, 1f, 1.045f);
-      ObjectAnimator sy = ObjectAnimator.ofFloat(mark, View.SCALE_Y, 1f, 1.045f);
-      for (ObjectAnimator o : new ObjectAnimator[] { sx, sy }) {
-        o.setDuration(2600);
-        o.setRepeatCount(ValueAnimator.INFINITE);
-        o.setRepeatMode(ValueAnimator.REVERSE);
-        o.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
-        o.start();
-      }
-    }
-
-    landBottom = new LinearLayout(this);
-    landBottom.setOrientation(LinearLayout.VERTICAL);
-    TextView in = pill("Masuk", true);
-    in.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openForm(false); } });
-    TextView up2 = pill("Daftar", false);
-    up2.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openForm(true); } });
-    landBottom.addView(in, lp(-1, dp(56), 0, 0, 0, dp(12)));
-    landBottom.addView(up2, lp(-1, dp(56), 0, 0, 0, dp(12)));
-    landing.addView(landBottom, new FrameLayout.LayoutParams(w, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
-    return landing;
-  }
-
-  private TextView pill(String t, boolean primary) {
-    TextView b = text(t, 16, primary ? 0xFF04210F : Color.WHITE, true);
-    b.setGravity(Gravity.CENTER);
-    GradientDrawable g;
-    if (primary) {
-      g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[] { 0xFF2EE77A, 0xFF17A34A });
-    } else {
-      g = new GradientDrawable();
-      g.setColor(0x0DFFFFFF);
-      g.setStroke(Math.max(1, dp(1)), 0x4022D36A);
-    }
-    g.setCornerRadius(dp(28));
-    b.setBackground(g);
-    b.setClickable(true);
-    b.setFocusable(true);
-    b.setOnTouchListener(new View.OnTouchListener() {
-      @Override public boolean onTouch(View v, MotionEvent e) {
-        int a = e.getActionMasked();
-        if (a == MotionEvent.ACTION_DOWN) v.animate().scaleX(0.98f).scaleY(0.98f).setDuration(90).start();
-        else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) v.animate().scaleX(1f).scaleY(1f).setDuration(160).start();
-        return false;
-      }
-    });
-    return b;
-  }
-
-  private void showLanding(boolean first) {
-    onLanding = true;
-    landing.animate().cancel();
-    landing.setVisibility(View.VISIBLE);
-    landing.setAlpha(0f);
-    landing.setTranslationY(first ? dp(20) : -dp(16));
-    boolean rm = reduceMotion();
-    landing.animate().alpha(1f).translationY(0).setStartDelay(rm ? 0 : (first ? 80 : 120)).setDuration(rm ? 0 : (first ? 600 : 350)).setInterpolator(EASE).start();
-    if (!first) {
-      card.animate().cancel();
-      card.animate().alpha(0f).setStartDelay(0).setDuration(rm ? 0 : 180).setInterpolator(new android.view.animation.DecelerateInterpolator()).withEndAction(new Runnable() {
-        @Override public void run() { if (onLanding) scroll.setVisibility(View.GONE); }
-      }).start();
-    }
-  }
-
-  private void openForm(boolean toUp) {
-    onLanding = false;
-    setMode(toUp, true);
-    scroll.setVisibility(View.VISIBLE);
-    enter();
-    landing.animate().cancel();
-    landing.animate().alpha(0f).translationY(-dp(16)).setStartDelay(0).setDuration(reduceMotion() ? 0 : 250).setInterpolator(new android.view.animation.DecelerateInterpolator()).withEndAction(new Runnable() {
-      @Override public void run() { if (!onLanding) landing.setVisibility(View.GONE); }
-    }).start();
-  }
-
-  @Override
-  public void onBackPressed() {
-    if (!onLanding && !busy && landing != null) { hideKeyboard(); showLanding(false); return; }
-    super.onBackPressed();
+  // ======================================================= animasi masuk & interaksi
+  /** Urutan pembuka: gelap -> lampu berkedip menyala -> robot muncul -> kartu kaca naik. */
+  private void intro() {
+    if (reduceMotion()) { stage.lightOn(false); startShine(); return; }
+    card.setAlpha(0f);
+    card.setTranslationY(dp(46));
+    int n = card.getChildCount();
+    for (int i = 0; i < n; i++) card.getChildAt(i).setAlpha(0f);
+    ui.postDelayed(new Runnable() { @Override public void run() { if (!dead) stage.lightOn(true); } }, 350);
+    ui.postDelayed(new Runnable() { @Override public void run() { if (!dead) enter(); } }, 1150);
   }
 
   private void enter() {
     card.animate().cancel();
-    card.setAlpha(1f);
-    card.setTranslationY(0f);
-    card.setScaleX(1f);
-    card.setScaleY(1f);
-    boolean rm = reduceMotion();
+    card.animate().alpha(1f).translationY(0f).setStartDelay(0).setDuration(650).setInterpolator(EASE).start();
     int n = card.getChildCount();
     for (int i = 0; i < n; i++) {
       View v = card.getChildAt(i);
       v.animate().cancel();
-      if (rm) { v.setAlpha(1f); v.setTranslationY(0f); continue; }
-      v.setAlpha(0f);
-      v.setTranslationY(dp(34));
-      long delay = 90L + i * 70L;
-      v.animate().alpha(1f).translationY(0f).setStartDelay(delay).setDuration(620).setInterpolator(new android.view.animation.OvershootInterpolator(1.05f)).start();
-    }
-    if (!rm && formLogo != null) {
-      formLogo.setRotation(-14f);
-      formLogo.animate().rotation(0f).setStartDelay(160).setDuration(700).setInterpolator(new android.view.animation.OvershootInterpolator(2.4f)).start();
+      v.setTranslationY(dp(26));
+      v.animate().alpha(1f).translationY(0f).setStartDelay(120L + i * 70L).setDuration(560).setInterpolator(new android.view.animation.OvershootInterpolator(1.05f)).start();
     }
     startShine();
   }
 
-  /** logo melonjak kecil tiap ada ketikan (dibatasi supaya tidak berisik) */
-  private void nudgeLogo() {
-    if (formLogo == null || reduceMotion()) return;
-    long now = System.currentTimeMillis();
-    if (now - lastNudge < 140) return;
-    lastNudge = now;
-    formLogo.animate().cancel();
-    formLogo.setRotation(0f);
-    formLogo.setScaleX(1.14f);
-    formLogo.setScaleY(1.14f);
-    formLogo.animate().scaleX(1f).scaleY(1f).setStartDelay(0).setDuration(320).setInterpolator(new android.view.animation.OvershootInterpolator(2.8f)).start();
+  /** Mood robot mengikuti fokus: sandi -> mata terpejam (terbuka kalau sandi ditampilkan), isian lain -> melirik ke form. */
+  private void refreshMood() {
+    if (stage == null) return;
+    int m = StageView.IDLE;
+    if (fPass.et.hasFocus()) m = passShown ? StageView.WATCH : StageView.HIDE;
+    else if (fMail.et.hasFocus() || fUser.et.hasFocus() || fName.et.hasFocus()) m = StageView.WATCH;
+    stage.setMood(m);
   }
 
   /** kilau tipis menyapu tombol tiap beberapa detik, hanya saat form tampil dan tidak sibuk */
@@ -604,7 +472,7 @@ public class LoginActivity extends Activity {
     if (shineRun != null) ui.removeCallbacks(shineRun);
     shineRun = new Runnable() {
       @Override public void run() {
-        if (dead || onLanding) return;
+        if (dead) return;
         if (!busy && btn.getWidth() > 0) {
           View sh = btn.findViewWithTag("shine");
           if (sh != null) {
@@ -629,8 +497,10 @@ public class LoginActivity extends Activity {
     v.animate().alpha(1f).translationY(0f).setStartDelay(delay).setDuration(460).setInterpolator(new android.view.animation.OvershootInterpolator(1.3f)).start();
   }
 
+
   private void shake() {
     haptic(false);
+    stage.sad();
     if (reduceMotion()) return;
     ObjectAnimator a = ObjectAnimator.ofFloat(card, "translationX", 0, -dp(9), dp(8), -dp(5), dp(3), 0);
     a.setDuration(450);
@@ -653,13 +523,9 @@ public class LoginActivity extends Activity {
     if (!init && toUp == up) return;
     up = toUp;
     if (!init) fPass.et.setText("");
-    tabs.requestLayout();
-    if (!init) indicator.animate().translationX(up ? indicator.getWidth() : 0).setDuration(460).setInterpolator(new android.view.animation.OvershootInterpolator(1.15f)).start();
-    else indicator.setTranslationX(up ? indicator.getWidth() : 0);
-    ObjectAnimator.ofArgb(tabIn, "textColor", init ? MUTED : (up ? ACT : MUTED), up ? MUTED : ACT).setDuration(init ? 0 : 250).start();
-    ObjectAnimator.ofArgb(tabUp, "textColor", init ? MUTED : (up ? MUTED : ACT), up ? ACT : MUTED).setDuration(init ? 0 : 250).start();
-    swap(title, up ? "Buat akun" : "Masuk", init);
-    btnLabel.setText(up ? "Buat akun" : "Masuk");
+    swapTitle(init);
+    swap(sub, up ? SUB_UP : SUB_IN, init);
+    btnLabel.setText(up ? BTN_UP : BTN_IN);
     btnBusyTxt.setText(up ? "Membuat akun" : "Memeriksa akun");
     fName.et.setEnabled(up);
     fUser.et.setEnabled(up);
@@ -667,6 +533,7 @@ public class LoginActivity extends Activity {
     hint(hintUser, "", 0);
     say("", false);
     expand(upBox, up, !init);
+    setLink();
     if (!init) { bump(fMail, 40); bump(fPass, 100); bump(btn, 160); }
     if (Build.VERSION.SDK_INT >= 26) {
       fMail.et.setAutofillHints(up ? new String[] { View.AUTOFILL_HINT_EMAIL_ADDRESS } : new String[] { View.AUTOFILL_HINT_EMAIL_ADDRESS, View.AUTOFILL_HINT_USERNAME });
@@ -675,6 +542,33 @@ public class LoginActivity extends Activity {
       fName.et.setAutofillHints(View.AUTOFILL_HINT_NAME);
     }
     if (up) { live(true); live(false); }
+  }
+
+  /** "Welcome Back." dengan kata terakhir berwarna mint */
+  private CharSequence titleText() {
+    String[] p = up ? T_UP : T_IN;
+    SpannableString s = new SpannableString(p[0] + p[1]);
+    s.setSpan(new ForegroundColorSpan(G), p[0].length(), s.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    return s;
+  }
+
+  private void swapTitle(boolean instant) {
+    if (instant || reduceMotion()) { title.setText(titleText()); return; }
+    title.animate().cancel();
+    title.animate().alpha(0f).setDuration(90).withEndAction(new Runnable() {
+      @Override public void run() { title.setText(titleText()); title.animate().alpha(1f).setDuration(160).start(); }
+    }).start();
+  }
+
+  /** Tautan di bawah tombol untuk pindah Masuk <-> Daftar */
+  private void setLink() {
+    String a = up ? "Already have an account?  " : "New here?  ", b = up ? "Sign in" : "Create an account";
+    SpannableString s = new SpannableString(a + b);
+    int st = a.length(), en = s.length();
+    s.setSpan(new ForegroundColorSpan(G), st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    s.setSpan(new UnderlineSpan(), st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    s.setSpan(new StyleSpan(Typeface.BOLD), st, en, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    switchLink.setText(s);
   }
 
   private void swap(final TextView t, final String s, boolean instant) {
@@ -695,7 +589,7 @@ public class LoginActivity extends Activity {
       v.setLayoutParams(p);
       return;
     }
-    int w = Math.min(dp(400), getResources().getDisplayMetrics().widthPixels - dp(40)) - dp(16);
+    int w = cardInnerW;
     v.setVisibility(View.VISIBLE);
     v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
     final int full = v.getMeasuredHeight();
@@ -729,6 +623,7 @@ public class LoginActivity extends Activity {
     fPass.et.setTransformationMethod(passShown ? HideReturnsTransformationMethod.getInstance() : PasswordTransformationMethod.getInstance());
     fPass.et.setSelection(Math.max(0, Math.min(sel, fPass.et.length())));
     eye.setShown(passShown, !reduceMotion());
+    refreshMood();
     if (!reduceMotion()) {
       eye.animate().cancel();
       eye.setScaleX(0.78f);
@@ -852,6 +747,7 @@ public class LoginActivity extends Activity {
         btnState(2);
         haptic(true);
         bg.pulse(1f);
+        stage.happy();
         if (!reduceMotion()) {
           card.animate().cancel();
           card.animate().alpha(0f).translationY(-dp(18)).scaleX(1.03f).scaleY(1.03f).setStartDelay(420).setDuration(260).setInterpolator(new android.view.animation.AccelerateInterpolator()).start();
@@ -1045,69 +941,65 @@ public class LoginActivity extends Activity {
     @Override public void afterTextChanged(Editable s) { after(); }
   }
 
-  /** Kolom isian dengan label mengambang dan garis tepi beranimasi */
+
+  private static int mix(int a, int b, float t) {
+    t = Math.max(0f, Math.min(1f, t));
+    int aa = (int) (((a >>> 24) & 255) + (((b >>> 24) & 255) - ((a >>> 24) & 255)) * t);
+    int rr = (int) (((a >> 16) & 255) + (((b >> 16) & 255) - ((a >> 16) & 255)) * t);
+    int gg = (int) (((a >> 8) & 255) + (((b >> 8) & 255) - ((a >> 8) & 255)) * t);
+    int bb = (int) ((a & 255) + ((b & 255) - (a & 255)) * t);
+    return (aa << 24) | (rr << 16) | (gg << 8) | bb;
+  }
+
+  /** Kolom isian: kotak gelap, ikon di kiri, garis tepi mint yang menyala saat fokus */
   static class Field extends FrameLayout {
+    static final int ICON_USER = 0, ICON_LOCK = 1, ICON_MAIL = 2, ICON_AT = 3;
     final EditText et;
-    final TextView label;
     final GradientDrawable box;
     final float d;
-    Runnable onFocus;
+    final IconView icon;
+    Runnable onFocus, onBlur;
     private boolean focused, bad;
-    private float target;
     private int stroke = LINE;
-    private ValueAnimator labelAnim, strokeAnim;
+    private ValueAnimator strokeAnim;
 
-    Field(Context c, String text, int inputType, boolean password) {
+    Field(Context c, String hint, int inputType, boolean password, int ic) {
       super(c);
       d = c.getResources().getDisplayMetrics().density;
       box = new GradientDrawable();
-      box.setColor(0x16FFFFFF);
-      box.setCornerRadius(18 * d);
+      box.setColor(0xA00A1411);
+      box.setCornerRadius(12 * d);
       box.setStroke(Math.max(1, (int) d), LINE);
       setBackground(box);
+
+      icon = new IconView(c, ic);
+      addView(icon, new LayoutParams((int) (42 * d), -1, Gravity.START));
 
       et = new EditText(c);
       et.setBackground(null);
       et.setInputType(inputType);
       et.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));   // inputType sandi mengubah font jadi monospace
       et.setTextColor(Color.WHITE);
-      et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-      et.setHighlightColor(0x5522D36A);
+      et.setHint(hint);
+      et.setHintTextColor(0x667C8F87);
+      et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+      et.setHighlightColor(0x553DF2B6);
       et.setIncludeFontPadding(false);
-      et.setPadding((int) (16 * d), (int) (22 * d), (int) ((password ? 72 : 16) * d), (int) (6 * d));
+      et.setGravity(Gravity.CENTER_VERTICAL);
+      et.setPadding((int) (42 * d), 0, (int) ((password ? 48 : 14) * d), 0);
       addView(et, new LayoutParams(-1, -1));
-
-      label = new TextView(c);
-      label.setText(text);
-      label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-      label.setTextColor(HINTC);
-      label.setSingleLine(true);
-      label.setEllipsize(TextUtils.TruncateAt.END);
-      label.setIncludeFontPadding(false);
-      label.setPivotX(0f);
-      label.setPivotY(0f);
-      LayoutParams lp = new LayoutParams(-1, -2);
-      lp.leftMargin = (int) (16 * d);
-      lp.rightMargin = (int) ((password ? 76 : 16) * d);
-      lp.topMargin = (int) (18 * d);
-      addView(label, lp);
 
       et.setOnFocusChangeListener(new OnFocusChangeListener() {
         @Override public void onFocusChange(View v, boolean f) {
           focused = f;
+          icon.setActive(f);
           Field.this.animate().cancel();
-          Field.this.animate().scaleX(f ? 1.025f : 1f).scaleY(f ? 1.025f : 1f).setDuration(f ? 320 : 200)
-            .setInterpolator(f ? new android.view.animation.OvershootInterpolator(2.2f) : new android.view.animation.DecelerateInterpolator()).start();
-          label.setTextColor(f ? G : HINTC);
+          Field.this.animate().scaleX(f ? 1.015f : 1f).scaleY(f ? 1.015f : 1f).setDuration(f ? 280 : 180)
+            .setInterpolator(f ? new android.view.animation.OvershootInterpolator(2f) : new android.view.animation.DecelerateInterpolator()).start();
           paintStroke(true);
-          updateLabel(true);
           if (f && onFocus != null) onFocus.run();
+          if (!f && onBlur != null) onBlur.run();
         }
-      });
-      et.addTextChangedListener(new TextWatcher() {
-        @Override public void beforeTextChanged(CharSequence s, int a, int b, int c2) {}
-        @Override public void onTextChanged(CharSequence s, int a, int b, int c2) {}
-        @Override public void afterTextChanged(Editable s) { updateLabel(true); }
       });
     }
 
@@ -1129,67 +1021,457 @@ public class LoginActivity extends Activity {
       });
       strokeAnim.start();
     }
+  }
 
-    private void updateLabel(boolean animate) {
-      final float to = (focused || et.length() > 0) ? 1f : 0f;
-      if (to == target) return;
-      target = to;
-      if (labelAnim != null) labelAnim.cancel();
-      float from = 1f - to;
-      if (!animate) { applyLabel(to); return; }
-      labelAnim = ValueAnimator.ofFloat(from, to);
-      labelAnim.setDuration(200);
-      labelAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
-        @Override public void onAnimationUpdate(ValueAnimator a) { applyLabel((Float) a.getAnimatedValue()); }
-      });
-      labelAnim.start();
+  /** Ikon garis kecil di kolom isian (orang, gembok, amplop, @) */
+  static class IconView extends View {
+    private final int kind;
+    private final float d;
+    private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path path = new Path();
+    private final RectF r = new RectF();
+    private float act;
+
+    IconView(Context c, int kind) {
+      super(c);
+      this.kind = kind;
+      d = c.getResources().getDisplayMetrics().density;
+      p.setStrokeCap(Paint.Cap.ROUND);
+      p.setStrokeJoin(Paint.Join.ROUND);
     }
 
-    private void applyLabel(float p) {
-      float s = 1f - 0.24f * p;
-      label.setScaleX(s);
-      label.setScaleY(s);
-      label.setTranslationY(-8.4f * d * p);
+    void setActive(boolean a) {
+      ValueAnimator an = ValueAnimator.ofFloat(act, a ? 1f : 0f);
+      an.setDuration(180);
+      an.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+        @Override public void onAnimationUpdate(ValueAnimator v) { act = (Float) v.getAnimatedValue(); invalidate(); }
+      });
+      an.start();
+    }
+
+    @Override protected void onDraw(Canvas cv) {
+      float cx = getWidth() / 2f + 2 * d, cy = getHeight() / 2f;
+      p.setStyle(Paint.Style.STROKE);
+      p.setStrokeWidth(1.7f * d);
+      p.setColor(mix(0xFF8FA39A, G, act));
+      if (kind == Field.ICON_USER) {
+        cv.drawCircle(cx, cy - 3.4f * d, 3.5f * d, p);
+        r.set(cx - 6.5f * d, cy + 1.5f * d, cx + 6.5f * d, cy + 13f * d);
+        cv.drawArc(r, 180, 180, false, p);
+      } else if (kind == Field.ICON_LOCK) {
+        r.set(cx - 6 * d, cy - 1 * d, cx + 6 * d, cy + 7.5f * d);
+        cv.drawRoundRect(r, 2 * d, 2 * d, p);
+        r.set(cx - 4 * d, cy - 8 * d, cx + 4 * d, cy);
+        cv.drawArc(r, 180, 180, false, p);
+      } else if (kind == Field.ICON_MAIL) {
+        r.set(cx - 7 * d, cy - 5 * d, cx + 7 * d, cy + 5 * d);
+        cv.drawRoundRect(r, 1.8f * d, 1.8f * d, p);
+        path.reset();
+        path.moveTo(cx - 6.3f * d, cy - 3.3f * d);
+        path.lineTo(cx, cy + 1.6f * d);
+        path.lineTo(cx + 6.3f * d, cy - 3.3f * d);
+        cv.drawPath(path, p);
+      } else {
+        p.setStyle(Paint.Style.FILL);
+        p.setTextSize(16 * d);
+        p.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        cv.drawText("@", cx - p.measureText("@") / 2f, cy + 5.5f * d, p);
+      }
     }
   }
 
-  /** Latar: gradasi hijau gelap + equalizer yang menari dan melonjak saat mengetik */
+  /** Kartu kaca: isi gelap tembus pandang, kilau diagonal, dan tepi bercahaya */
+  static class GlassCard extends LinearLayout {
+    private final Paint base = new Paint(Paint.ANTI_ALIAS_FLAG), fill = new Paint(Paint.ANTI_ALIAS_FLAG), edge = new Paint(Paint.ANTI_ALIAS_FLAG), sheen = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path clip = new Path(), band = new Path();
+    private final RectF r = new RectF();
+    private final float d, rad;
+
+    GlassCard(Context c) {
+      super(c);
+      d = c.getResources().getDisplayMetrics().density;
+      rad = 24 * d;
+      setWillNotDraw(false);
+      base.setColor(0x9006100D);
+      edge.setStyle(Paint.Style.STROKE);
+      edge.setStrokeWidth(Math.max(1f, d));
+    }
+
+    @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
+      r.set(d * 0.5f, d * 0.5f, w - d * 0.5f, h - d * 0.5f);
+      clip.reset();
+      clip.addRoundRect(r, rad, rad, Path.Direction.CW);
+      fill.setShader(new LinearGradient(0, 0, w, h, 0x2CFFFFFF, 0x0AFFFFFF, Shader.TileMode.CLAMP));
+      edge.setShader(new LinearGradient(0, 0, w, h, new int[] { 0x80FFFFFF, 0x18FFFFFF, 0x553DF2B6 }, new float[] { 0f, 0.55f, 1f }, Shader.TileMode.CLAMP));
+      band.reset();
+      band.moveTo(w * 0.35f, 0);
+      band.lineTo(w, 0);
+      band.lineTo(w, h * 0.55f);
+      band.close();
+      sheen.setShader(new LinearGradient(w, 0, w * 0.55f, h * 0.35f, 0x26FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
+    }
+
+    @Override protected void onDraw(Canvas cv) {
+      cv.drawRoundRect(r, rad, rad, base);
+      cv.drawRoundRect(r, rad, rad, fill);
+      cv.save();
+      cv.clipPath(clip);
+      cv.drawPath(band, sheen);
+      cv.restore();
+      cv.drawRoundRect(r, rad, rad, edge);
+    }
+  }
+
+  /** Latar: kaca gelap berembun penuh tetesan air + cahaya mint yang menyala bersama lampu */
   static class BgView extends View {
-    private static final int BARS = 46;
-    private final Paint bgP = new Paint(Paint.ANTI_ALIAS_FLAG), barP = new Paint(Paint.ANTI_ALIAS_FLAG), glowP = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final boolean still;
-    private final long t0 = System.nanoTime();
-    private float energy;
+    private final Paint bmpP = new Paint(Paint.FILTER_BITMAP_FLAG), glowP = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF dst = new RectF();
     private final float d;
+    private Bitmap tex;
+    private float lit, energy;
 
     BgView(Context c, boolean still) {
       super(c);
-      this.still = still;
       d = c.getResources().getDisplayMetrics().density;
     }
 
-    void pulse(float v) { energy = Math.min(1f, energy + v); }
+    void setLit(float v) { lit = v; invalidate(); }
+
+    void pulse(float v) { energy = Math.min(1f, energy + v); invalidate(); }
 
     @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
-      bgP.setShader(new RadialGradient(w * 0.5f, -h * 0.1f, h * 0.95f, new int[] { 0xFF0F4D2A, 0xFF082016, 0xFF050507 }, new float[] { 0f, 0.42f, 1f }, Shader.TileMode.CLAMP));
-      barP.setShader(new LinearGradient(0, h, 0, h * 0.70f, 0xF222D36A, 0x1422D36A, Shader.TileMode.CLAMP));
-      barP.setAlpha(70);
-      glowP.setShader(new RadialGradient(w * 0.5f, h * 0.36f, w * 0.75f, 0x3322D36A, 0x0022D36A, Shader.TileMode.CLAMP));
+      if (w <= 0 || h <= 0) return;
+      float sc = 0.5f;
+      int bw = Math.max(1, (int) (w * sc)), bh = Math.max(1, (int) (h * sc));
+      tex = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
+      Canvas c = new Canvas(tex);
+      Paint q = new Paint(Paint.ANTI_ALIAS_FLAG);
+      q.setShader(new LinearGradient(0, 0, 0, bh, 0xFF202325, 0xFF0B0C0D, Shader.TileMode.CLAMP));
+      c.drawRect(0, 0, bw, bh, q);
+      Random rnd = new Random(11);
+      RectF hl = new RectF();
+      int n = (int) ((w / d) * (h / d) / 1100f);
+      for (int i = 0; i < n; i++) {
+        float u = rnd.nextFloat(), rr = (3f + 11f * u * u) * d * sc, x = rnd.nextFloat() * bw, y = rnd.nextFloat() * bh;
+        q.setStyle(Paint.Style.FILL);
+        q.setShader(new RadialGradient(x + rr * 0.3f, y + rr * 0.35f, rr * 1.15f, new int[] { 0xFF060707, 0xFF121415, 0xFF4A4F52 }, new float[] { 0f, 0.62f, 1f }, Shader.TileMode.CLAMP));
+        c.drawCircle(x, y, rr, q);
+        q.setShader(null);
+        q.setStyle(Paint.Style.STROKE);
+        q.setStrokeWidth(Math.max(1f, rr * 0.08f));
+        q.setColor(0x33FFFFFF);
+        c.drawCircle(x, y, rr, q);
+        q.setStyle(Paint.Style.FILL);
+        q.setColor(0xB0FFFFFF);
+        hl.set(x - rr * 0.55f, y - rr * 0.6f, x - rr * 0.15f, y - rr * 0.3f);
+        c.drawOval(hl, q);
+      }
+      q.setStyle(Paint.Style.FILL);
+      q.setShader(new RadialGradient(bw / 2f, bh * 0.42f, Math.max(bw, bh) * 0.75f, new int[] { 0x00000000, 0x00000000, 0xE6000000 }, new float[] { 0f, 0.45f, 1f }, Shader.TileMode.CLAMP));
+      c.drawRect(0, 0, bw, bh, q);
+      glowP.setShader(new RadialGradient(w * 0.5f, h * 0.13f, w * 1.05f, new int[] { 0x703DF2B6, 0x1E3DF2B6, 0x003DF2B6 }, new float[] { 0f, 0.5f, 1f }, Shader.TileMode.CLAMP));
     }
 
     @Override protected void onDraw(Canvas cv) {
       int w = getWidth(), h = getHeight();
-      cv.drawRect(0, 0, w, h, bgP);
-      cv.drawRect(0, 0, w, h, glowP);
-      float t = (System.nanoTime() - t0) / 1000000f, region = h * 0.30f;
-      float gap = Math.max(3 * d, w / (float) BARS * 0.28f), bw = w / (float) BARS - gap;
-      energy *= 0.93f;
-      for (int i = 0; i < BARS; i++) {
-        float v = still ? 0.32f : 0.26f + 0.17f * (float) Math.sin(t / 900f + i * 0.45f) + 0.1f * (float) Math.sin(t / 430f + i * 0.9f);
-        v += energy * (0.45f + 0.5f * (float) Math.sin(t / 85f + i * 1.7f));
-        v = Math.max(0.06f, Math.min(1f, v));
-        float bh = v * region * 0.92f, x = i * (bw + gap) + gap / 2f, rad = Math.min(bw / 2f, 8 * d);
-        cv.drawRoundRect(x, h - bh, x + bw, h, rad, rad, barP);
+      if (tex != null) { dst.set(0, 0, w, h); cv.drawBitmap(tex, null, dst, bmpP); }
+      else cv.drawColor(0xFF0B0C0D);
+      float g = Math.min(1f, lit * 0.9f + energy * 0.35f);
+      if (g > 0.01f) { glowP.setAlpha((int) (255 * g)); cv.drawRect(0, 0, w, h, glowP); }
+      energy *= 0.92f;
+      if (energy > 0.01f) postInvalidateOnAnimation();
+    }
+  }
+
+  /**
+   * Panggung atas: lampu gantung yang berayun, kerucut cahaya mint, dan maskot robot.
+   * Ketuk lampu / kabelnya untuk menyalakan atau mematikan cahaya.
+   */
+  static class StageView extends View {
+    static final int IDLE = 0, WATCH = 1, HIDE = 2, HAPPY = 3, SAD = 4;
+    private final float d;
+    private final boolean still;
+    private final BgView bg;
+    private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG), sp = new Paint(Paint.ANTI_ALIAS_FLAG), gp = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path path = new Path();
+    private final RectF r = new RectF();
+    private final long t0 = System.nanoTime();
+    private Shader coneSh, shadeSh, bulbSh, headSh, floorSh;
+    private float lit, swing, pull, eyeX, eyeY, hideAmt, nud, gazeX;
+    private int mood = IDLE, over = IDLE, inset;
+    private long overUntil, nextBlink = 2200, blinkAt = -1000;
+    private boolean on;
+    private ValueAnimator litA, swingA, pullA, nudA;
+
+    StageView(Context c, boolean still, BgView bg) {
+      super(c);
+      this.still = still;
+      this.bg = bg;
+      d = c.getResources().getDisplayMetrics().density;
+      setContentDescription("Lampu. Ketuk untuk menyalakan atau mematikan cahaya.");
+    }
+
+    void setTopInset(int px) { if (px != inset) { inset = px; requestLayout(); } }
+
+    void setMood(int m) { mood = m; invalidate(); }
+
+    private long nowMs() { return (System.nanoTime() - t0) / 1000000L; }
+
+    void happy() { over = HAPPY; overUntil = Long.MAX_VALUE; nudge(); invalidate(); }
+
+    void sad() { over = SAD; overUntil = nowMs() + 1500; nudge(); invalidate(); }
+
+    /** tiap ketikan: robot melonjak kecil dan melirik sesuai panjang teks */
+    void typed(int len) {
+      gazeX = Math.max(-1f, Math.min(1f, -0.9f + (len % 28) / 28f * 1.8f));
+      nudge();
+    }
+
+    void nudge() {
+      if (still || (nudA != null && nudA.isRunning())) return;
+      nudA = ValueAnimator.ofFloat(0f, 1f, 0f);
+      nudA.setDuration(240);
+      nudA.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+        @Override public void onAnimationUpdate(ValueAnimator a) { nud = (Float) a.getAnimatedValue(); }
+      });
+      nudA.start();
+    }
+
+    void lightOn(boolean flicker) { setLight(true, flicker); }
+
+    private void setLight(boolean to, boolean flicker) {
+      on = to;
+      if (litA != null) litA.cancel();
+      if (still) { lit = to ? 1f : 0f; sync(); return; }
+      litA = to ? (flicker ? ValueAnimator.ofFloat(lit, 0.55f, 0.1f, 0.9f, 0.3f, 1f) : ValueAnimator.ofFloat(lit, 1f)) : ValueAnimator.ofFloat(lit, 0f);
+      litA.setDuration(to ? 900 : 220);
+      litA.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+        @Override public void onAnimationUpdate(ValueAnimator a) { lit = (Float) a.getAnimatedValue(); sync(); }
+      });
+      litA.start();
+    }
+
+    private void sync() { if (bg != null) bg.setLit(lit); invalidate(); }
+
+    void pullCord() {
+      try { performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); } catch (Exception e) { /* tidak penting */ }
+      setLight(!on, true);
+      if (still) return;
+      if (pullA != null) pullA.cancel();
+      pullA = ValueAnimator.ofFloat(0f, 1f, 0f);
+      pullA.setDuration(420);
+      pullA.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+        @Override public void onAnimationUpdate(ValueAnimator a) { pull = (Float) a.getAnimatedValue(); }
+      });
+      pullA.start();
+      if (swingA != null) swingA.cancel();
+      swingA = ValueAnimator.ofFloat(0f, 1f);
+      swingA.setDuration(1900);
+      swingA.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+        @Override public void onAnimationUpdate(ValueAnimator a) {
+          float t = (Float) a.getAnimatedValue();
+          swing = 7f * (float) Math.exp(-3.2f * t) * (float) Math.sin(t * Math.PI * 7);
+        }
+      });
+      swingA.start();
+    }
+
+    @Override protected void onDetachedFromWindow() {
+      if (litA != null) litA.cancel();
+      if (swingA != null) swingA.cancel();
+      if (pullA != null) pullA.cancel();
+      if (nudA != null) nudA.cancel();
+      super.onDetachedFromWindow();
+    }
+
+    @Override protected void onMeasure(int wSpec, int hSpec) {
+      setMeasuredDimension(MeasureSpec.getSize(wSpec), (int) (262 * d) + inset);
+    }
+
+    @Override public boolean onTouchEvent(MotionEvent e) {
+      int a = e.getActionMasked();
+      if (a == MotionEvent.ACTION_DOWN) return Math.abs(e.getX() - getWidth() / 2f) < 70 * d && e.getY() < shadeBot() + 70 * d;
+      if (a == MotionEvent.ACTION_UP) { performClick(); pullCord(); }
+      return true;
+    }
+
+    @Override public boolean performClick() { return super.performClick(); }
+
+    private float lampTop() { return inset + 22 * d; }
+
+    private float shadeBot() { return lampTop() + 38 * d; }
+
+    private static int fa(int c, float f) { return (((int) ((c >>> 24) * Math.max(0f, Math.min(1f, f)))) << 24) | (c & 0xFFFFFF); }
+
+    @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
+      float cx = w / 2f, sb = shadeBot(), bw = 92 * d;
+      coneSh = new LinearGradient(0, sb, 0, h, new int[] { 0xB03DF2B6, 0x503DF2B6, 0x003DF2B6 }, new float[] { 0f, 0.55f, 1f }, Shader.TileMode.CLAMP);
+      shadeSh = new LinearGradient(cx - bw / 2, 0, cx + bw / 2, 0, new int[] { 0xFF15181A, 0xFF3C4245, 0xFF111314 }, new float[] { 0f, 0.35f, 1f }, Shader.TileMode.CLAMP);
+      bulbSh = new RadialGradient(0, 0, 70 * d, 0x993DF2B6, 0x003DF2B6, Shader.TileMode.CLAMP);
+      headSh = new RadialGradient(0, 0, 60 * d, 0x553DF2B6, 0x003DF2B6, Shader.TileMode.CLAMP);
+      floorSh = new RadialGradient(0, 0, 60 * d, 0x883DF2B6, 0x003DF2B6, Shader.TileMode.CLAMP);
+    }
+
+    @Override protected void onDraw(Canvas cv) {
+      int w = getWidth(), h = getHeight();
+      float cx = w / 2f, lt = lampTop(), sb = shadeBot(), bw = 92 * d, tw = 22 * d, L = lit;
+      float half = Math.min(w * 0.46f, 150 * d);
+      long now = nowMs();
+      float tt = still ? 0f : now;
+
+      // ---- lampu + kerucut cahaya (ikut berayun dari titik gantung di tepi atas)
+      cv.save();
+      cv.rotate(swing, cx, 0);
+      p.setShader(null);
+      p.setStyle(Paint.Style.STROKE);
+      p.setStrokeWidth(2 * d);
+      p.setColor(0xFF2A2D2F);
+      cv.drawLine(cx, 0, cx, lt - 6 * d, p);
+      if (L > 0.01f) {
+        path.reset();
+        path.moveTo(cx - bw * 0.42f, sb);
+        path.lineTo(cx + bw * 0.42f, sb);
+        path.lineTo(cx + half, h);
+        path.lineTo(cx - half, h);
+        path.close();
+        sp.setStyle(Paint.Style.FILL);
+        sp.setShader(coneSh);
+        sp.setAlpha((int) (255 * Math.min(1f, L)));
+        cv.drawPath(path, sp);
+      }
+      p.setStyle(Paint.Style.FILL);
+      p.setColor(0xFF1A1C1D);
+      r.set(cx - 6 * d, lt - 9 * d, cx + 6 * d, lt + 2 * d);
+      cv.drawRoundRect(r, 3 * d, 3 * d, p);
+      path.reset();
+      path.moveTo(cx - tw / 2, lt);
+      path.lineTo(cx + tw / 2, lt);
+      path.lineTo(cx + bw / 2, sb);
+      path.lineTo(cx - bw / 2, sb);
+      path.close();
+      p.setShader(shadeSh);
+      cv.drawPath(path, p);
+      p.setShader(null);
+      r.set(cx - bw / 2, sb - 4 * d, cx + bw / 2, sb + 4 * d);
+      p.setColor(mix(0xFF262B2D, 0xFF8CFFD9, L));
+      cv.drawOval(r, p);
+      if (L > 0.01f) {
+        cv.save();
+        cv.translate(cx, sb + 4 * d);
+        gp.setShader(bulbSh);
+        gp.setAlpha((int) (255 * Math.min(1f, L)));
+        cv.drawCircle(0, 0, 70 * d, gp);
+        cv.restore();
+      }
+      p.setColor(mix(0xFF343A3B, 0xFFEFFFF9, L));
+      cv.drawCircle(cx, sb + 3 * d, 6 * d, p);
+      // kabel tarik di sisi kap lampu
+      float px = cx + bw / 2 * 0.62f, py = sb - 2 * d, plen = 44 * d + pull * 18 * d;
+      p.setStyle(Paint.Style.STROKE);
+      p.setStrokeWidth(1.5f * d);
+      p.setColor(0xFF6B7573);
+      cv.drawLine(px, py, px, py + plen, p);
+      p.setStyle(Paint.Style.FILL);
+      p.setColor(mix(0xFF5A6462, G, L));
+      cv.drawCircle(px, py + plen + 4 * d, 4 * d, p);
+      cv.restore();
+
+      // ---- debu cahaya yang melayang di dalam kerucut
+      if (L > 0.05f && !still) {
+        sp.setShader(null);
+        sp.setStyle(Paint.Style.FILL);
+        for (int i = 0; i < 16; i++) {
+          float f = ((tt / 11000f) + i / 16f) % 1f, g = 1f - f;
+          float yy = sb + g * (h - sb), hw = bw * 0.42f + (half - bw * 0.42f) * g;
+          float xx = cx + (float) Math.sin(i * 12.9898) * hw * 0.8f + (float) Math.sin(tt / 1600f + i) * 4 * d;
+          sp.setColor(0xFFCFFFEF);
+          sp.setAlpha((int) (150 * L * Math.sin(Math.PI * f)));
+          cv.drawCircle(xx, yy, (0.9f + (i % 3) * 0.45f) * d, sp);
+        }
+      }
+
+      // ---- robot
+      float ra = (float) Math.pow(Math.min(1f, L), 1.3);
+      if (ra > 0.01f) {
+        float headR = 36 * d, baseY = h - 66 * d;
+        float cy = baseY + (still ? 0f : (float) Math.sin(tt / 650f) * 3 * d) - nud * 10 * d;
+        int m = now < overUntil ? over : mood;
+
+        float tx, ty;
+        if (m == WATCH) { tx = gazeX; ty = 0.85f; }
+        else if (m == HAPPY) { tx = 0f; ty = -0.15f; }
+        else if (m == SAD) { tx = 0f; ty = 0.75f; }
+        else { tx = (float) Math.sin(tt / 1900f) * 0.8f; ty = (float) Math.sin(tt / 2700f) * 0.35f; }
+        eyeX += (tx - eyeX) * 0.16f;
+        eyeY += (ty - eyeY) * 0.16f;
+        hideAmt += ((m == HIDE ? 1f : 0f) - hideAmt) * 0.25f;
+        if (!still && now >= nextBlink) { blinkAt = now; nextBlink = now + 2200 + (long) (Math.random() * 2800); }
+        float bl = (now - blinkAt) < 180 ? (float) Math.sin(Math.PI * (now - blinkAt) / 180f) : 0f;
+        float closed = Math.max(bl, hideAmt);
+
+        // cahaya lantai + aura kepala
+        cv.save();
+        cv.translate(cx, baseY + headR + 10 * d);
+        cv.scale(1f, 0.16f);
+        gp.setShader(floorSh);
+        gp.setAlpha((int) (255 * ra));
+        cv.drawCircle(0, 0, 60 * d, gp);
+        cv.restore();
+        cv.save();
+        cv.translate(cx, cy);
+        gp.setShader(headSh);
+        gp.setAlpha((int) (255 * ra));
+        cv.drawCircle(0, 0, 60 * d, gp);
+        cv.restore();
+
+        p.setShader(null);
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(fa(0xFF1C9B77, ra));   // headphone
+        r.set(cx - headR - 9 * d, cy - 12 * d, cx - headR + 3 * d, cy + 14 * d);
+        cv.drawRoundRect(r, 5 * d, 5 * d, p);
+        r.set(cx + headR - 3 * d, cy - 12 * d, cx + headR + 9 * d, cy + 14 * d);
+        cv.drawRoundRect(r, 5 * d, 5 * d, p);
+        p.setColor(fa(0xFF35E6B0, ra));   // cincin kepala
+        cv.drawCircle(cx, cy, headR, p);
+        p.setColor(fa(0xFF0E1F1B, ra));   // layar wajah
+        cv.drawCircle(cx, cy, headR - 3.5f * d, p);
+        p.setColor(fa(0x99163830, ra));
+        cv.drawCircle(cx - 4 * d, cy - 6 * d, headR - 10 * d, p);
+
+        for (int s = -1; s <= 1; s += 2) {
+          float ex = cx + s * 12 * d, ey = cy - 4 * d;
+          if (m == HAPPY || closed > 0.65f) {
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(2.2f * d);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setColor(fa(0xFFE8FFF7, ra));
+            if (m == HAPPY) { r.set(ex - 6 * d, ey - 4 * d, ex + 6 * d, ey + 8 * d); cv.drawArc(r, 180, 180, false, p); }
+            else { r.set(ex - 6 * d, ey - 8 * d, ex + 6 * d, ey + 4 * d); cv.drawArc(r, 0, 180, false, p); }
+            p.setStyle(Paint.Style.FILL);
+          } else {
+            float ry = 7.5f * d * (1f - 0.92f * closed);
+            p.setColor(fa(0xFFF2FFFA, ra));
+            r.set(ex - 7.5f * d, ey - ry, ex + 7.5f * d, ey + ry);
+            cv.drawOval(r, p);
+            if (closed < 0.5f) {
+              p.setColor(fa(0xFF0A1512, ra));
+              cv.drawCircle(ex + eyeX * 2.6f * d, ey + eyeY * 2.6f * d, 3.4f * d * (1f - closed), p);
+            }
+          }
+        }
+
+        p.setColor(fa(0xFFE8FFF7, ra));
+        if (m == HAPPY) {
+          r.set(cx - 10 * d, cy + 5 * d, cx + 10 * d, cy + 21 * d);
+          cv.drawArc(r, 0, 180, true, p);
+        } else {
+          p.setStyle(Paint.Style.STROKE);
+          p.setStrokeWidth(2.2f * d);
+          p.setStrokeCap(Paint.Cap.ROUND);
+          if (m == SAD) { r.set(cx - 6 * d, cy + 14 * d, cx + 6 * d, cy + 24 * d); cv.drawArc(r, 180, 180, false, p); }
+          else { r.set(cx - 8 * d, cy + 6 * d, cx + 8 * d, cy + 17 * d); cv.drawArc(r, 20, 140, false, p); }
+          p.setStyle(Paint.Style.FILL);
+        }
       }
       if (!still) postInvalidateOnAnimation();
     }
@@ -1210,13 +1492,13 @@ public class LoginActivity extends Activity {
       line.setStrokeWidth(2f * d);
       line.setStrokeCap(Paint.Cap.ROUND);
       line.setStrokeJoin(Paint.Join.ROUND);
-      line.setColor(0xFF22D36A);
+      line.setColor(0xFF3DF2B6);
       fill.setStyle(Paint.Style.FILL);
-      fill.setColor(0xFF22D36A);
+      fill.setColor(0xFF3DF2B6);
       halo.setStyle(Paint.Style.STROKE);
       halo.setStrokeWidth(5.5f * d);
       halo.setStrokeCap(Paint.Cap.ROUND);
-      halo.setColor(0xFF101A14);
+      halo.setColor(0xFF0B1512);
       setClickable(true);
       setFocusable(true);
     }
@@ -1256,40 +1538,4 @@ public class LoginActivity extends Activity {
     }
   }
 
-  /** Logo: kotak hijau dengan empat batang equalizer */
-  static class MarkView extends View {
-    private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG), b = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final RectF r = new RectF();
-    private final long t0 = System.nanoTime();
-    private final float d;
-    private static final float[] PH = { -0.9f, -0.4f, -0.7f, -0.1f };
-    private final float k;
-
-    MarkView(Context c) { this(c, 1f); }
-
-    MarkView(Context c, float scale) {
-      super(c);
-      k = scale;
-      d = c.getResources().getDisplayMetrics().density;
-      b.setColor(0xFF04210F);
-    }
-
-    @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
-      p.setShader(new LinearGradient(0, 0, w, h, 0xFF22D36A, 0xFF128A45, Shader.TileMode.CLAMP));
-    }
-
-    @Override protected void onDraw(Canvas cv) {
-      int w = getWidth(), h = getHeight();
-      r.set(0, 0, w, h);
-      cv.drawRoundRect(r, w * 0.317f, w * 0.317f, p);
-      float t = (System.nanoTime() - t0) / 1100f, bw = 6 * d * k, gap = 5 * d * k, total = 4 * bw + 3 * gap, x0 = (w - total) / 2f;
-      float area = h - 30 * d * k, base = h - 15 * d * k;
-      for (int i = 0; i < 4; i++) {
-        float s = 0.3f + 0.7f * (0.5f + 0.5f * (float) Math.sin(2 * Math.PI * (t + PH[i])));
-        float x = x0 + i * (bw + gap);
-        cv.drawRoundRect(x, base - area * s, x + bw, base, 3 * d * k, 3 * d * k, b);
-      }
-      postInvalidateOnAnimation();
-    }
-  }
 }
