@@ -18,20 +18,12 @@ html.ln-lite:root:root:root:root body #ln-mnav{background:#141918!important;box-
 html.ln-lite:root:root:root:root body #ln-mnav .mnav,html.ln-lite:root:root:root:root body #ln-mnav .mnav span{transition:none!important}
 html.ln-lite:root:root:root:root body #ln-mnav .mnav::before{box-shadow:none!important;transition:transform .18s ease-out,opacity .18s ease-out!important;transition-duration:.18s!important}
 html.ln-lite:root:root:root:root body #ln-mnav .mnav::after{display:none!important}
-html.ln-low:root:root:root *:not(.animate-spin),html.ln-low:root:root:root *::before,html.ln-low:root:root:root *::after{animation-iteration-count:1!important;animation-duration:.01s!important;transition-duration:0s!important;box-shadow:none!important;text-shadow:none!important}
 html.ln-low:root:root:root :is(#room-active-area,.pg-detail-h)::before,html.ln-low:root:root:root :is(.np-bg,.ar-bg,.lnh-art .bgi){filter:brightness(.55)!important}
 </style>
 <script id="ln-lite-js">(function(){
   var d=document.documentElement, n=navigator;
   d.classList.add('ln-lite');
   if((n.deviceMemory||8)<=4||(n.hardwareConcurrency||8)<=4) d.classList.add('ln-low');
-  function img(e){ e.decoding='async'; if(!e.complete) e.loading='lazy'; }
-  new MutationObserver(function(m){
-    for(var i=0;i<m.length;i++) for(var j=0;j<m[i].addedNodes.length;j++){
-      var x=m[i].addedNodes[j]; if(x.nodeType!==1) continue;
-      if(x.tagName==='IMG') img(x); else if(x.firstElementChild) x.querySelectorAll('img').forEach(img);
-    }
-  }).observe(d,{childList:true,subtree:true});
 })();</script>
 '''
 
@@ -116,29 +108,35 @@ if 'id="ln-snap"' not in s:
 # ---------- mini player jadi bulatan saat scroll ----------
 MINI = r'''<style id="ln-compact-css">
 @media (max-width:767.98px){
-html.ln-ui.ln-compact:not(.ln-nomini):not(.ln-chat-sheet):root:root:root:root body #ln-mnav{left:86px!important;right:12px!important;width:auto!important;max-width:none!important;margin-left:0!important;margin-right:0!important;transform:none!important}
-html.ln-ui.ln-compact:not(.ln-nomini):not(.ln-chat-sheet):root:root:root:root body #ln-mini{position:fixed!important;box-sizing:border-box!important;left:12px!important;right:auto!important;width:64px!important;height:64px!important;bottom:var(--ln-nb,12px)!important;padding:5px!important;margin:0!important;border-radius:50%!important;overflow:hidden!important;background:#141918!important;animation:ln-pop .18s ease-out!important;animation-duration:.18s!important}
-html.ln-compact:not(.ln-nomini) body #ln-mini>div>*:not(:first-child),html.ln-compact:not(.ln-nomini) body #ln-mini>div>div:first-child>*:not(:first-child){display:none!important}
-html.ln-compact:not(.ln-nomini) body #ln-mini>div>div:first-child,html.ln-compact:not(.ln-nomini) body #ln-mini>div>div:first-child>div{width:52px!important;height:52px!important;flex:none!important;border-radius:50%!important;margin:0!important}
+html.ln-ui:not(.ln-nomini):not(.ln-chat-sheet):root:root:root:root body #ln-mnav.ln-c{left:86px!important;right:12px!important;width:auto!important;max-width:none!important;margin-left:0!important;margin-right:0!important;transform:none!important;transition:none!important}
+html.ln-ui:not(.ln-nomini):not(.ln-chat-sheet):root:root:root:root body #ln-mini.ln-c{position:fixed!important;box-sizing:border-box!important;left:12px!important;right:auto!important;width:64px!important;height:64px!important;bottom:var(--ln-nb,12px)!important;padding:0!important;margin:0!important;border-radius:50%!important;border:2px solid #22d36a!important;overflow:hidden!important;background:#000!important;transition:none!important}
+html body #ln-mini.ln-c>div>*:not(:first-child),html body #ln-mini.ln-c>div>div:first-child>*:not(:first-child){display:none!important}
+html body #ln-mini.ln-c>div>div:first-child,html body #ln-mini.ln-c>div>div:first-child>div{width:60px!important;height:60px!important;flex:none!important;margin:0!important;border:0!important;border-radius:50%!important;gap:0!important}
+html body #ln-mini.ln-c #player-thumb{border-radius:50%!important;object-fit:cover!important}
+/* alur piringan + lubang tengah */
+html body #ln-mini.ln-c>div>div:first-child>div::after{content:"";position:absolute;inset:0;border-radius:50%;pointer-events:none;background:radial-gradient(circle,#0b0b0f 0 5px,#d4d4d8 5px 7px,transparent 7px 17px,rgba(0,0,0,.45) 17px 18px,transparent 18px 23px,rgba(0,0,0,.45) 23px 24px,transparent 24px)}
+html body #ln-mini.ln-c.ln-spin>div>div:first-child>div{animation:ln-putar 4s linear infinite!important}
 }
-@keyframes ln-pop{from{transform:scale(.6);opacity:0}to{transform:none;opacity:1}}
+@keyframes ln-putar{to{transform:rotate(360deg)}}
 /* pemutar penuh: ganti Cover / Bioskop / Lirik tanpa efek berat */
 html.ln-lite body #fullscreen-player #fs-bg-blur{display:none!important}
 html.ln-lite body :is(#fs-cover-container,#fs-video-container,#fs-lyrics-container,#btn-vis-cover,#btn-vis-video,#btn-vis-lyrics){transition:none!important;box-shadow:none!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
 </style>
 <script id="ln-compact-js">(function(){
   var H=document.documentElement, last=new WeakMap();
-  function set(on){
-    if(on===H.classList.contains('ln-compact'))return;
-    if(on){var n=document.getElementById('ln-mnav'); if(n){var b=innerHeight-n.getBoundingClientRect().bottom; if(b>=0&&b<80)H.style.setProperty('--ln-nb',b+'px');}}
-    H.classList.toggle('ln-compact',on);
+  var on=false;
+  function set(v){
+    if(v===on)return;
+    var m=document.getElementById('ln-mini'), n=document.getElementById('ln-mnav'); if(!m||!n)return;
+    if(v&&!H.style.getPropertyValue('--ln-nb')){var b=innerHeight-n.getBoundingClientRect().bottom; if(b>=0&&b<80)H.style.setProperty('--ln-nb',b+'px');}
+    on=v; m.classList.toggle('ln-c',v); n.classList.toggle('ln-c',v);
   }
   document.addEventListener('scroll',function(e){
     var el=e.target===document?document.scrollingElement:e.target;
     if(!el||(el.closest&&el.closest('#fullscreen-player,#ln-more')))return;
     var y=el.scrollTop, p=last.get(el);
     if(p===undefined){last.set(el,y); if(y>40)set(true); return;}
-    if(Math.abs(y-p)<12&&y>20)return;
+    if(Math.abs(y-p)<24&&y>20)return;
     if(y!==p){last.set(el,y); set(y>p&&y>40);}
   },{capture:true,passive:true});
   document.addEventListener('click',function(e){ if(e.target.closest&&e.target.closest('#ln-mnav,#ln-more'))set(false); },true);
@@ -151,3 +149,8 @@ if 'id="ln-compact-js"' not in s:
     print("patch-lite: mini player bulat saat scroll + ganti mode pemutar diringankan")
 edit("index.html", "#fullscreen-player:has(#fs-lyrics-container:not(.hidden)) #fs-bg-blur { opacity: .6 !important; }", "/* :has dibuang */",
      "selector :has yang berat dibuang")
+
+# piringan berputar hanya saat lagu jalan
+edit("index.html", "isPlaying = playing;", "isPlaying = playing; var lm = document.getElementById('ln-mini'); if (lm) lm.classList.toggle('ln-spin', !!playing);", "piringan berputar saat diputar")
+# HP lemah: chat.html tidak dimuat diam-diam di belakang (baru saat tab Chat dibuka)
+edit("index.html", "function go() {\n    if (document.getElementById('ln-welcome'))", "function go() {\n    if (document.documentElement.classList.contains('ln-low')) return;\n    if (document.getElementById('ln-welcome'))", "preload chat dimatikan di HP lemah")
