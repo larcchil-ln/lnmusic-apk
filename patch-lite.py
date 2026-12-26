@@ -73,3 +73,42 @@ edit("index.html", "function boot() { setTimeout(arm, 4000); }",
       return function (t) { var r = o.apply(this, arguments); if (t === 'together' || t === 'game') start(); return r; };
     });
   }""", "game dimuat saat dibutuhkan di HP lemah")
+
+# ---------- buka aplikasi: beranda terakhir langsung tampil ----------
+# 1) gambar beranda begitu HTML siap, tidak menunggu semua gambar/iframe selesai
+edit("ln-float.js", "if (document.readyState === 'complete') setTimeout(start, 0); else window.addEventListener('load', function () { setTimeout(start, 0); });",
+     "if (document.readyState !== 'loading') setTimeout(start, 0); else document.addEventListener('DOMContentLoaded', function () { setTimeout(start, 0); });",
+     "beranda digambar tanpa menunggu load")
+# 2) salinan sementara dibuang tepat sebelum beranda asli dibuat (tanpa kedip)
+edit("ln-float.js", "var home = $('lf-home');",
+     "var home = $('lf-home');\n    if (home && home.hasAttribute('data-snap')) { home.remove(); home = null; }",
+     "salinan beranda diganti yang asli")
+# 3) simpan tampilan beranda setelah tergambar
+edit("ln-float.js", "var mx = S.mx, slot = $('lf-mixslot');",
+     """clearTimeout(S.snapT); S.snapT = setTimeout(function () {
+      try {
+        if (H.classList.contains('lf-search') || !document.querySelector('#lf-home .lf-hero img')) return;
+        var css = [].filter.call(document.querySelectorAll('style'), function (x) { return x.textContent.indexOf('#ln-mixes') > -1 && x.id !== 'ln-snap-css'; }).map(function (x) { return x.textContent; }).join('');
+        var v = JSON.stringify({ h: $('lf-home').innerHTML, c: css });
+        if (v.length < 400000) localStorage.setItem('ln_home_snap', v);
+      } catch (e) {}
+    }, 3000);
+    var mx = S.mx, slot = $('lf-mixslot');""", "tampilan beranda disimpan")
+# 4) pajang salinan itu saat HTML baru dibaca
+p = www / "index.html"
+s = p.read_text(encoding="utf-8")
+TAG = '<section id="tab-online" class="space-y-5">'
+SNAP = r'''<script id="ln-snap">(function(){try{
+  var d=document.documentElement, o=JSON.parse(localStorage.getItem('ln_home_snap')||'null');
+  if(!o||!d.classList.contains('ln-android'))return;
+  var t=document.getElementById('tab-online'), c=document.createElement('style'), h=document.createElement('div');
+  c.id='ln-snap-css'; c.textContent=o.c; document.head.appendChild(c);
+  h.id='lf-home'; h.setAttribute('data-snap',''); h.style.pointerEvents='none'; h.innerHTML=o.h;
+  d.setAttribute('data-lf-tab','online'); t.insertBefore(h,t.firstChild);
+}catch(e){}})();</script>'''
+if 'id="ln-snap"' not in s:
+    if TAG in s:
+        p.write_text(s.replace(TAG, TAG + SNAP, 1), encoding="utf-8")
+        print("patch-lite: salinan beranda dipasang")
+    else:
+        print("::warning::patch-lite: tab-online tidak ditemukan")
