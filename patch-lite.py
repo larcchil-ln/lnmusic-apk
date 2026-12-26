@@ -109,7 +109,7 @@ if 'id="ln-snap"' not in s:
 MINI = r'''<style id="ln-compact-css">
 @media (max-width:767.98px){
 html.ln-ui:not(.ln-nomini):not(.ln-chat-sheet):root:root:root:root body #ln-mnav.ln-c{left:86px!important;right:12px!important;width:auto!important;max-width:none!important;margin-left:0!important;margin-right:0!important;transform:none!important;transition:none!important}
-html.ln-ui:not(.ln-nomini):not(.ln-chat-sheet):root:root:root:root body #ln-mini.ln-c{position:fixed!important;box-sizing:border-box!important;left:12px!important;right:auto!important;width:64px!important;height:64px!important;bottom:var(--ln-nb,12px)!important;padding:0!important;margin:0!important;border-radius:50%!important;border:2px solid #22d36a!important;overflow:hidden!important;background:#000!important;transition:none!important}
+html.ln-ui:not(.ln-nomini):not(.ln-chat-sheet):root:root:root:root body #ln-mini.ln-c{position:fixed!important;box-sizing:border-box!important;left:12px!important;right:auto!important;width:64px!important;height:64px!important;bottom:var(--ln-nb,12px)!important;padding:0!important;margin:0!important;border-radius:50%!important;border:3px solid #3ee6bc!important;overflow:hidden!important;background:#000!important;transition:none!important}
 html body #ln-mini.ln-c>div>*:not(:first-child),html body #ln-mini.ln-c>div>div:first-child>*:not(:first-child){display:none!important}
 html body #ln-mini.ln-c>div>div:first-child,html body #ln-mini.ln-c>div>div:first-child>div{width:60px!important;height:60px!important;flex:none!important;margin:0!important;border:0!important;border-radius:50%!important;gap:0!important}
 html body #ln-mini.ln-c #player-thumb{border-radius:50%!important;object-fit:cover!important}
@@ -154,3 +154,62 @@ edit("index.html", "#fullscreen-player:has(#fs-lyrics-container:not(.hidden)) #f
 edit("index.html", "isPlaying = playing;", "isPlaying = playing; var lm = document.getElementById('ln-mini'); if (lm) lm.classList.toggle('ln-spin', !!playing);", "piringan berputar saat diputar")
 # HP lemah: chat.html tidak dimuat diam-diam di belakang (baru saat tab Chat dibuka)
 edit("index.html", "function go() {\n    if (document.getElementById('ln-welcome'))", "function go() {\n    if (document.documentElement.classList.contains('ln-low')) return;\n    if (document.getElementById('ln-welcome'))", "preload chat dimatikan di HP lemah")
+
+# ---------- klik responsif + playlist langsung gulir ke isi lagu ----------
+TAP = r'''<style id="ln-tap-css">
+html.ln-lite :is(button,[onclick],[role=button]){touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+html.ln-lite body :is(.pg-card,.pg-track-m,.pg-icon-btn):active{transform:scale(.97)!important;opacity:.75!important;transition:none!important}
+#playlist-detail-box{scroll-margin-top:100px}
+#detail-playlist-tracks .pg-track{content-visibility:auto;contain-intrinsic-size:auto 68px}
+</style>
+<script id="ln-tap-js">
+function lnToDetail(){ requestAnimationFrame(function(){ var b=document.getElementById('playlist-detail-box'); if(b&&!b.classList.contains('hidden')) b.scrollIntoView({behavior:'smooth',block:'start'}); }); }
+/* tandai kartu dulu (langsung terlihat), baru gambar daftar lagunya */
+function lnPl(el,id){ el.classList.add('on'); requestAnimationFrame(function(){ setTimeout(function(){ selectPlaylist(id); lnToDetail(); },0); }); }
+</script>
+'''
+p = www / "index.html"
+s = p.read_text(encoding="utf-8")
+if 'id="ln-tap-js"' not in s:
+    p.write_text(s.replace("</head>", TAP + "</head>", 1), encoding="utf-8")
+    print("patch-lite: respons sentuh dipasang")
+edit("index.html", """<button type="button" onclick="selectPlaylist('${jsq(pl.id)}')" class="pg-card""",
+     """<button type="button" onclick="lnPl(this,'${jsq(pl.id)}')" class="pg-card""", "klik playlist menggulir ke isi lagu")
+edit("index.html", 'class="pg-track-img" />', 'class="pg-track-img" loading="lazy" decoding="async" />', "gambar lagu playlist dimuat seperlunya")
+edit("ln-float.js", "selectPlaylist(pls()[i].id); switchTab('playlists'); }); }", "selectPlaylist(pls()[i].id); switchTab('playlists'); setTimeout(lnToDetail, 60); }); }", "buka playlist dari beranda ikut menggulir")
+
+# ---------- lagu tidak putus saat Home / kunci layar ----------
+# Dulu WebView sempat ditandai "tidak terlihat" (YouTube menjeda), baru 300-500 ms kemudian dipulihkan.
+# Sekarang tanda itu dicegat langsung di WebView selama layanan putar/room aktif.
+app = www.parent / "android/app/src/main"
+pkg = app / "java/com/lnmusic/app"
+if (pkg / "PlayService.java").exists() and (pkg / "RoomService.java").exists():
+    (pkg / "LnWebView.java").write_text("""package com.lnmusic.app;
+
+import android.content.Context;
+import android.util.AttributeSet;
+import android.view.View;
+import com.getcapacitor.CapacitorWebView;
+
+public class LnWebView extends CapacitorWebView {
+  public LnWebView(Context context, AttributeSet attrs) { super(context, attrs); }
+
+  @Override protected void onWindowVisibilityChanged(int visibility) {
+    super.onWindowVisibilityChanged(PlayService.running || RoomService.running ? View.VISIBLE : visibility);
+  }
+}
+""", encoding="utf-8")
+    (app / "res/layout").mkdir(parents=True, exist_ok=True)
+    (app / "res/layout/capacitor_bridge_layout_main.xml").write_text("""<?xml version="1.0" encoding="utf-8"?>
+<androidx.coordinatorlayout.widget.CoordinatorLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+    <com.lnmusic.app.LnWebView
+        android:id="@+id/webview"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+</androidx.coordinatorlayout.widget.CoordinatorLayout>
+""", encoding="utf-8")
+    print("patch-lite: WebView anti-jeda dipasang")
+else:
+    print("::warning::patch-lite: PlayService/RoomService tidak ada, anti-jeda dilewati")
