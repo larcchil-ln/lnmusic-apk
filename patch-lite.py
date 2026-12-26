@@ -112,3 +112,42 @@ if 'id="ln-snap"' not in s:
         print("patch-lite: salinan beranda dipasang")
     else:
         print("::warning::patch-lite: tab-online tidak ditemukan")
+
+# ---------- mini player jadi bulatan saat scroll ----------
+MINI = r'''<style id="ln-compact-css">
+@media (max-width:767.98px){
+html.ln-ui.ln-compact:not(.ln-nomini):not(.ln-chat-sheet):root:root:root:root body #ln-mnav{left:86px!important;right:12px!important;width:auto!important;max-width:none!important;margin-left:0!important;margin-right:0!important;transform:none!important}
+html.ln-ui.ln-compact:not(.ln-nomini):not(.ln-chat-sheet):root:root:root:root body #ln-mini{position:fixed!important;box-sizing:border-box!important;left:12px!important;right:auto!important;width:64px!important;height:64px!important;bottom:var(--ln-nb,12px)!important;padding:5px!important;margin:0!important;border-radius:50%!important;overflow:hidden!important;background:#141918!important;animation:ln-pop .18s ease-out!important;animation-duration:.18s!important}
+html.ln-compact:not(.ln-nomini) body #ln-mini>div>*:not(:first-child),html.ln-compact:not(.ln-nomini) body #ln-mini>div>div:first-child>*:not(:first-child){display:none!important}
+html.ln-compact:not(.ln-nomini) body #ln-mini>div>div:first-child,html.ln-compact:not(.ln-nomini) body #ln-mini>div>div:first-child>div{width:52px!important;height:52px!important;flex:none!important;border-radius:50%!important;margin:0!important}
+}
+@keyframes ln-pop{from{transform:scale(.6);opacity:0}to{transform:none;opacity:1}}
+/* pemutar penuh: ganti Cover / Bioskop / Lirik tanpa efek berat */
+html.ln-lite body #fullscreen-player #fs-bg-blur{display:none!important}
+html.ln-lite body :is(#fs-cover-container,#fs-video-container,#fs-lyrics-container,#btn-vis-cover,#btn-vis-video,#btn-vis-lyrics){transition:none!important;box-shadow:none!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+</style>
+<script id="ln-compact-js">(function(){
+  var H=document.documentElement, last=new WeakMap();
+  function set(on){
+    if(on===H.classList.contains('ln-compact'))return;
+    if(on){var n=document.getElementById('ln-mnav'); if(n){var b=innerHeight-n.getBoundingClientRect().bottom; if(b>=0&&b<80)H.style.setProperty('--ln-nb',b+'px');}}
+    H.classList.toggle('ln-compact',on);
+  }
+  document.addEventListener('scroll',function(e){
+    var el=e.target===document?document.scrollingElement:e.target;
+    if(!el||(el.closest&&el.closest('#fullscreen-player,#ln-more')))return;
+    var y=el.scrollTop, p=last.get(el);
+    if(p===undefined){last.set(el,y); if(y>40)set(true); return;}
+    if(Math.abs(y-p)<12&&y>20)return;
+    if(y!==p){last.set(el,y); set(y>p&&y>40);}
+  },{capture:true,passive:true});
+  document.addEventListener('click',function(e){ if(e.target.closest&&e.target.closest('#ln-mnav,#ln-more'))set(false); },true);
+})();</script>
+'''
+p = www / "index.html"
+s = p.read_text(encoding="utf-8")
+if 'id="ln-compact-js"' not in s:
+    p.write_text(s.replace("</head>", MINI + "</head>", 1), encoding="utf-8")
+    print("patch-lite: mini player bulat saat scroll + ganti mode pemutar diringankan")
+edit("index.html", "#fullscreen-player:has(#fs-lyrics-container:not(.hidden)) #fs-bg-blur { opacity: .6 !important; }", "/* :has dibuang */",
+     "selector :has yang berat dibuang")
