@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """LNMusic — mode ringan untuk APK. Jalankan SETELAH patch lain, SEBELUM minify:
     python3 ../patch-lite.py .
-Semua HP : tanpa backdrop-blur, gambar di-decode di latar, observer & sinkron cloud dihemat.
+Semua HP : nav bawah & menu More solid dan ringan, gambar di-decode di latar, observer & sinkron cloud dihemat.
 HP lemah (RAM <= 4 GB atau <= 4 core): tanpa animasi/bayangan/blur besar, hero tidak geser sendiri,
 game baru dimuat saat tab Room/Game dibuka."""
 import pathlib, sys
@@ -9,7 +9,15 @@ import pathlib, sys
 www = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "project") / "www"
 
 HEAD = r'''<style id="ln-lite-css">
-html.ln-lite:root:root:root *,html.ln-lite:root:root:root *::before,html.ln-lite:root:root:root *::after{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+/* hanya nav bawah & menu More yang dibuat solid tanpa blur; panel lain dibiarkan seperti aslinya */
+html.ln-lite:root:root:root:root body :is(#ln-mnav,#ln-more,#ln-more-scrim){-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+html.ln-lite:root:root:root:root body #ln-more{background:#0e1011!important}
+html.ln-lite:root:root:root:root body #ln-more-scrim{background:rgba(0,0,0,.72)!important}
+html.ln-lite:root:root:root:root body #ln-mnav{background:#141918!important;box-shadow:none!important}
+/* lebar tombol & label pindah seketika (animasi lebar = hitung ulang layout tiap frame); yang dianimasikan hanya transform/opacity */
+html.ln-lite:root:root:root:root body #ln-mnav .mnav,html.ln-lite:root:root:root:root body #ln-mnav .mnav span{transition:none!important}
+html.ln-lite:root:root:root:root body #ln-mnav .mnav::before{box-shadow:none!important;transition:transform .18s ease-out,opacity .18s ease-out!important;transition-duration:.18s!important}
+html.ln-lite:root:root:root:root body #ln-mnav .mnav::after{display:none!important}
 html.ln-low:root:root:root *:not(.animate-spin),html.ln-low:root:root:root *::before,html.ln-low:root:root:root *::after{animation-iteration-count:1!important;animation-duration:.01s!important;transition-duration:0s!important;box-shadow:none!important;text-shadow:none!important}
 html.ln-low:root:root:root :is(#room-active-area,.pg-detail-h)::before,html.ln-low:root:root:root :is(.np-bg,.ar-bg,.lnh-art .bgi){filter:brightness(.55)!important}
 </style>
