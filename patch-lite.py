@@ -218,9 +218,10 @@ else:
 edit("index.html", '<div class="md:hidden w-10 h-1.5 rounded-full bg-white/25 mx-auto mb-2.5"></div>', '<!--ln-grip-->', "garis pegangan dihapus")
 edit("index.html", 'style="padding-top:max(14px,env(safe-area-inset-top))"', 'style="padding-top:max(4px,env(safe-area-inset-top))"', "header pemutar naik")
 CINE = r'''<style id="ln-cine-css">
-@media (max-width:767.98px){html body #fs-video-container{aspect-ratio:auto!important;height:min(56vh,470px)!important}
+@media (max-width:767.98px){html body #fs-video-container{aspect-ratio:16/9!important;height:auto!important;flex-shrink:0}
 html body #fs-video-container :is(#youtube-player,iframe){width:100%!important;height:100%!important}}
-.ln-pinch{position:absolute;left:0;right:0;top:0;bottom:60px;z-index:5;touch-action:pan-y}
+.ln-pinch{display:none;position:absolute;left:0;right:0;top:0;bottom:60px;z-index:5;touch-action:pan-y}
+#fs-video-container.ln-has-vid .ln-pinch{display:block}
 </style>
 <script id="ln-cine-js">document.addEventListener('DOMContentLoaded',function(){
   var box=document.getElementById('fs-video-container'); if(!box)return;
@@ -250,7 +251,7 @@ p = www / "index.html"
 s = p.read_text(encoding="utf-8")
 if 'id="ln-cine-js"' not in s:
     p.write_text(s.replace("</head>", CINE + "</head>", 1), encoding="utf-8")
-    print("patch-lite: bioskop tinggi + cubit zoom")
+    print("patch-lite: bioskop 16:9 + sentuhan YouTube langsung")
 edit("index.html", "if ((t.type && t.type !== 'youtube') || t.isVideo || !t.artist) return;", "if (t.type && t.type !== 'youtube') return;", "rekomendasi juga untuk video")
 edit("index.html", "try { items = await fetchSearchResults(String(t.artist)", "try { items = await lnRelated(t.id); } catch (e) {}\n      if (!items.length) try { items = await fetchSearchResults(String(t.artist)", "antrean dari lagu terkait")
 edit("index.html", 'onclick="playTrackFromList(onlineTracks, ${idx}, true)"', 'onclick="playTrackFromList([onlineTracks[${idx}]], 0, true)"', "klik hasil cari tidak mengantre hasil pencarian")
