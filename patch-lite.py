@@ -213,3 +213,99 @@ public class LnWebView extends CapacitorWebView {
     print("patch-lite: WebView anti-jeda dipasang")
 else:
     print("::warning::patch-lite: PlayService/RoomService tidak ada, anti-jeda dilewati")
+
+# ---------- pemutar: bioskop tinggi, cubit zoom 2.5x, header naik, antrean dari lagu terkait ----------
+edit("index.html", '<div class="md:hidden w-10 h-1.5 rounded-full bg-white/25 mx-auto mb-2.5"></div>', '<!--ln-grip-->', "garis pegangan dihapus")
+edit("index.html", 'style="padding-top:max(14px,env(safe-area-inset-top))"', 'style="padding-top:max(4px,env(safe-area-inset-top))"', "header pemutar naik")
+CINE = r'''<style id="ln-cine-css">
+@media (max-width:767.98px){html body #fs-video-container{aspect-ratio:auto!important;height:min(56vh,470px)!important}
+html body #fs-video-container :is(#youtube-player,iframe){width:100%!important;height:100%!important}}
+.ln-pinch{position:absolute;left:0;right:0;top:0;bottom:60px;z-index:5;touch-action:pan-y}
+</style>
+<script id="ln-cine-js">document.addEventListener('DOMContentLoaded',function(){
+  var box=document.getElementById('fs-video-container'); if(!box)return;
+  var o=document.createElement('div'); o.className='ln-pinch'; box.appendChild(o);
+  var z=1,d0=0,z0=1,multi=false;
+  function dist(t){return Math.hypot(t[0].clientX-t[1].clientX,t[0].clientY-t[1].clientY);}
+  function apply(){[].forEach.call(box.children,function(c){if(c!==o)c.style.transform=z>1?'scale('+z+')':'';});}
+  o.addEventListener('touchstart',function(e){if(e.touches.length===2){multi=true;d0=dist(e.touches);z0=z;}},{passive:true});
+  o.addEventListener('touchmove',function(e){if(e.touches.length!==2||!d0)return;e.preventDefault();z=Math.min(2.5,Math.max(1,z0*dist(e.touches)/d0));apply();},{passive:false});
+  o.addEventListener('touchend',function(e){if(!e.touches.length)setTimeout(function(){multi=false;d0=0;},50);},{passive:true});
+  o.addEventListener('click',function(){if(!multi&&typeof togglePlay==='function')togglePlay();});
+});
+/* lagu terkait dari Mix YouTube (lewat HTTP native, tanpa CORS) */
+async function lnRelated(id){
+  var H=window.Capacitor&&Capacitor.Plugins&&Capacitor.Plugins.CapacitorHttp; if(!H)return [];
+  var r=await H.post({url:'https://www.youtube.com/youtubei/v1/next?prettyPrint=false',headers:{'Content-Type':'application/json'},connectTimeout:6000,readTimeout:6000,
+    data:{context:{client:{clientName:'WEB',clientVersion:'2.20250101.00.00',hl:'id',gl:'ID'}},videoId:id,playlistId:'RD'+id}});
+  var out=[];
+  (function walk(x){ if(!x||typeof x!=='object')return; var v=x.playlistPanelVideoRenderer;
+    if(v&&v.videoId){out.push({id:v.videoId,title:(v.title&&(v.title.simpleText||v.title.runs[0].text))||'',artist:((v.longBylineText&&v.longBylineText.runs[0].text)||'YouTube').replace(/ - Topic$/,''),thumb:'https://i.ytimg.com/vi/'+v.videoId+'/hqdefault.jpg',type:'youtube',isVideo:false});return;}
+    for(var k in x)walk(x[k]); })(typeof r.data==='string'?JSON.parse(r.data):r.data);
+  return out;
+}
+</script>
+'''
+p = www / "index.html"
+s = p.read_text(encoding="utf-8")
+if 'id="ln-cine-js"' not in s:
+    p.write_text(s.replace("</head>", CINE + "</head>", 1), encoding="utf-8")
+    print("patch-lite: bioskop tinggi + cubit zoom")
+edit("index.html", "if ((t.type && t.type !== 'youtube') || t.isVideo || !t.artist) return;", "if (t.type && t.type !== 'youtube') return;", "rekomendasi juga untuk video")
+edit("index.html", "try { items = await fetchSearchResults(String(t.artist)", "try { items = await lnRelated(t.id); } catch (e) {}\n      if (!items.length) try { items = await fetchSearchResults(String(t.artist)", "antrean dari lagu terkait")
+edit("index.html", 'onclick="playTrackFromList(onlineTracks, ${idx}, true)"', 'onclick="playTrackFromList([onlineTracks[${idx}]], 0, true)"', "klik hasil cari tidak mengantre hasil pencarian")
+
+main = pkg / "MainActivity.java"
+if main.exists():
+    j = main.read_text(encoding="utf-8")
+    if "dispatchTouchEvent" not in j and "  private void exitCustom() {" in j:
+        ZOOM = """  // Cubit untuk zoom video layar penuh (1x - 2.5x)
+  private float zoom = 1f;
+  private boolean pinching = false;
+  private android.view.ScaleGestureDetector scaler;
+
+  @Override public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
+    if (customView == null) { zoom = 1f; pinching = false; return super.dispatchTouchEvent(ev); }
+    if (scaler == null) scaler = new android.view.ScaleGestureDetector(this, new android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
+      @Override public boolean onScale(android.view.ScaleGestureDetector d) {
+        if (customView == null) return true;
+        zoom = Math.max(1f, Math.min(2.5f, zoom * d.getScaleFactor()));
+        customView.setScaleX(zoom); customView.setScaleY(zoom);
+        return true;
+      }
+    });
+    scaler.onTouchEvent(ev);
+    int act = ev.getActionMasked();
+    if (ev.getPointerCount() > 1 && !pinching) {
+      pinching = true;
+      android.view.MotionEvent c = android.view.MotionEvent.obtain(ev);
+      c.setAction(android.view.MotionEvent.ACTION_CANCEL);
+      super.dispatchTouchEvent(c); c.recycle();
+    }
+    if (pinching) {
+      if (act == android.view.MotionEvent.ACTION_UP || act == android.view.MotionEvent.ACTION_CANCEL) pinching = false;
+      return true;
+    }
+    return super.dispatchTouchEvent(ev);
+  }
+
+"""
+        main.write_text(j.replace("  private void exitCustom() {", ZOOM + "  private void exitCustom() {", 1), encoding="utf-8")
+        print("patch-lite: cubit zoom layar penuh")
+    else:
+        print("::warning::patch-lite: MainActivity tidak cocok, zoom layar penuh dilewati")
+
+# ---------- navbar & mini player disembunyikan saat pemutar penuh terbuka ----------
+FS = r'''<style id="ln-fsnav-css">html body :is(#ln-mnav,#ln-mini).ln-fs{visibility:hidden!important;pointer-events:none!important}</style>
+<script id="ln-fsnav-js">document.addEventListener('DOMContentLoaded',function(){
+  var p=document.getElementById('fullscreen-player'); if(!p)return;
+  function sync(){ var buka=!p.classList.contains('translate-y-full');
+    ['ln-mnav','ln-mini'].forEach(function(i){var e=document.getElementById(i); if(e)e.classList.toggle('ln-fs',buka);}); }
+  new MutationObserver(sync).observe(p,{attributes:true,attributeFilter:['class']}); sync();
+});</script>
+'''
+p = www / "index.html"
+s = p.read_text(encoding="utf-8")
+if 'id="ln-fsnav-js"' not in s:
+    p.write_text(s.replace("</head>", FS + "</head>", 1), encoding="utf-8")
+    print("patch-lite: navbar disembunyikan di pemutar penuh")
