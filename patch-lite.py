@@ -310,3 +310,15 @@ s = p.read_text(encoding="utf-8")
 if 'id="ln-fsnav-js"' not in s:
     p.write_text(s.replace("</head>", FS + "</head>", 1), encoding="utf-8")
     print("patch-lite: navbar disembunyikan di pemutar penuh")
+
+# ---------- hemat daya: WebView hanya ditahan aktif saat ada lagu / room / panggilan ----------
+if main.exists():
+    j = main.read_text(encoding="utf-8")
+    head = "private void keepAlive() {\n"
+    aktif = [c for f, c in (("PlayService", "PlayService.running"), ("RoomService", "RoomService.running"),
+                            ("LnCallService", "LnCallService.inst != null")) if (pkg / (f + ".java")).exists()]
+    if head in j and aktif and "ln-hemat" not in j:
+        main.write_text(j.replace(head, head + "    if (!(" + " || ".join(aktif) + ")) return; // ln-hemat\n", 1), encoding="utf-8")
+        print("patch-lite: WebView boleh tidur saat tidak memutar apa pun")
+    elif "ln-hemat" not in j:
+        print("::warning::patch-lite: keepAlive tidak ditemukan, hemat daya dilewati")
